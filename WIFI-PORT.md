@@ -773,4 +773,83 @@ mLastSignalLevel 4
 重新打包的 `system.img` md5 = `dc6446af92376c28942c239849ef3d3f`
 （`/system/bin/wificond` = `ec36351080bbd67a764990531d606bda`）。
 
+## 十一、2026-11-14 卡死：MT6628 EINT/SDIO 中断风暴
+
+### 现象
+
+设备“经常卡死”：界面卡顿、触摸无响应、load average 10~17。
+adb 还能连，`top` 里最显眼的是：
+
+```
+PID   USER  PR  NI  ...  S[%CPU]  TIME+   ARGS
+1011  root  -2   0   ...  R 45~90%  3:40    [ksdioirqd/mmc2]
+1031  root  20   0   ...  R 13~32%  1:17    [tx_thread]
+```
+
+`/proc/interrupts` 的 EINT 行：
+
+```
+148:  12132615  0 0 0  -  EINT
+```
+
+5 秒增加 4~6 万次（**8k~13k IRQ/s**），而 `wlan0` 的 RX/TX
+字节数完全不变 —— 不是网络流量，是纯中断风暴。
+
+### 已排除
+
+| 测试 | 结果 |
+|---|---|
+| `svc wifi disable`（WiFi 关） | EINT 仍 ~9k/s，风暴不停 |
+| `iw dev wlan0 set power_save off` | 已生效，风暴不停（不是 PS） |
+| 重启时 WiFi 保持 disabled | EINT 冻结，0 次/s |
+| 重启时 WiFi enabled | 开机即开始风暴 |
+| `wlan0` 统计 | RX/TX 为 0，无流量 |
+
+### 关键判定
+
+用新增的 `b8000-wmtloader -off`（`COMBO_IOCTL_EXT_CHIP_PWR_OFF`）
+给整颗 combo 芯片断电后：
+
+```
+148:  12132615 ...   # 5 秒内计数完全不变
+ksdioirqd/mmc2 从 top 消失，tx_thread 变 sleeping
+```
+
+即 **中断源在 MT6628 芯片侧**，不是 AP、不是 UI、不是 SD 卡。
+重启后只要 WiFi 初始化/连接，风暴就会回来。
+
+### 初步根因
+
+MTK 3.4 vendor combo 驱动的 SDIO IRQ 路径：
+
+- `mtk_sdio_interrupt()` 只写 `WHLPCR_INT_EN_CLR` 关闭 WLAN 中断，
+  然后 `wake_up` tx_thread；
+- tx_thread 读 `WHISR` 后 `nicEnableInterrupt()` 重新打开；
+- 芯片仍拉住 EINT 时就会“关→开→立刻再中断”循环。
+
+只有 SDIO function 1（WLAN）被枚举；MT6628 的 func2（STP/BT）
+不在 `/sys/bus/sdio/devices`。如果芯片在 func2 或某个未处理事件上
+持续拉低 EINT，WLAN 驱动无法清掉它，就会出现这个风暴。
+
+### 临时处置
+
+```sh
+svc wifi disable
+/system/vendor/bin/b8000-wmtloader -off
+```
+
+设备会立刻恢复可用（WiFi 关闭）。注意：下次再用 WiFi 仍可能复现。
+
+### 下一步（需要内核侧）
+
+在 `mtk_sdio_interrupt()` / `nicProcessIST()` 加**限频**日志：
+打印 `sdio_writel(WHLPCR_INT_EN_CLR)` 的返回值、`WHISR` 实际值、
+以及 `sdio_irq_pending` 对应的是哪个 function。确认是
+“WHISR=0 的假中断”还是“func2/未处理事件”，再决定：
+
+1. 在 MMC SDIO IRQ 层对无 handler 的 function 做 mask/ack；
+2. 或换用不会被芯片拉住的中断清除序列；
+3. 兜底是 watchdog：检测 EINT 速率过高时自动断电 + 重启 WiFi。
+
+
 
