@@ -238,7 +238,7 @@ adb shell rm -f /data/local/tmp/b8000.debug
 
 ## 十、2026-11-10：WiFi 功能闭环 + 壁纸开机丢失（bug #15/16）
 
-### WiFi（详见 WIFI-PORT.md 第七节）
+### WiFi（详见 WIFI-PORT.md 第七节；最终维护手册见 `../device/lenovo/b8000/WIFI.md`）
 
 四个卡点依次解决后，**WiFi 开关 / 连接 / DHCP / DNS / 外网 / 状态栏图标全部打通**：
 
@@ -246,6 +246,11 @@ adb shell rm -f /data/local/tmp/b8000.debug
 2. 内核 3.4 无 `FRA_UID_RANGE` → netd 加 uid 规则失败 → 接口进不了 netId → DNS 全挂
 3. 缺 `android.hardware.wifi.xml` → 没有 `FEATURE_WIFI` → **SystemUI 完全不画 Wi-Fi 图标**
 4. 开机 WifiService 抢跑失败后不重试 → 加 boot 脚本补 `svc wifi enable`
+
+> 2026-11-14 后续又修了：重建镜像丢固件/manifest、`b8000_wpa`
+> 服务名与 seclabel 回归、大陆连通性探测 URL、MTK 驱动
+> `RATE_INFO_BITRATE` 导致 RSSI=-127/无信号格。详见
+> `WIFI-PORT.md` 第八~十节。
 
 ### bug #15：替换 daemon 二进制后必须修 SELinux 标签
 

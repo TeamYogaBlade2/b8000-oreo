@@ -1,0 +1,58 @@
+# B8000 Android 8.1 移植 —— 工作区索引
+
+设备：Lenovo YOGA Tablet 10 B8000-F（MT8389/MT6589，blade10 主板）
+基线：AOSP 8.1.0_r81 + Android Go
+
+## 当前状态（2026-11-14）
+
+| 子系统 | 状态 |
+|---|---|
+| 开机 / 显示 / 触摸 | ✅ |
+| PowerVR SGX544MP（4.4 blob） | ✅ |
+| WiFi（MT6628） | ✅ 固件/连接/DNS/校验/信号格全通 |
+| 音频 / 背光 / USB / adb | ✅ |
+| 蓝牙 / GPS / FM | 未做 |
+
+WiFi 最终 `system.img`：md5 `dc6446af92376c28942c239849ef3d3f`。
+
+## 关键文档
+
+| 文档 | 内容 |
+|---|---|
+| `../device/lenovo/b8000/WIFI.md` | **WiFi 维护手册（最终版，优先看这个）** |
+| `WIFI-PORT.md` | WiFi 完整排查过程 + 本次回归/修复记录 |
+| `STATUS-PVR-8.1.md` | PVR/显示栈成果固化 |
+| `SUCCESS-WINDOW-PATH.md` | PVR 窗口路径长文 |
+| `GPU-PORTING.md` / `GPU-REVERSING.md` | GPU 移植与逆向（在 `../`） |
+| `ARCH-CURRENT.md` | 当前显示架构 |
+| `PORTING-MATRIX.md` | 功能矩阵 |
+| `DEVICE-NOTES.md` | 设备硬件笔记 |
+| `REFERENCE-ME173X.md` | 同代 MTK 平板参考 |
+
+## 编译 / 刷机（速查）
+
+```sh
+cd ~/source/android-go
+source env.sh && source build/envsetup.sh
+lunch aosp_b8000-userdebug
+m systemimage -j8 WITH_DEXPREOPT=false
+```
+
+本机 VirtualBox USB 直通下大文件传输不稳，用 **adb over WiFi**：
+
+```sh
+adb tcpip 5555
+adb connect <device-ip>:5555
+adb -s <device-ip>:5555 push system.img /data/local/tmp/system.img
+# rootcmd 通道里：
+dd if=/data/local/tmp/system.img of=/dev/block/mmcblk0p5 bs=1048576 count=1024
+sync
+```
+
+详见 `../device/lenovo/b8000/WIFI.md` 与 `../FLASH-GUIDE.md`。
+
+## 仓库说明
+
+这个仓库只跟踪文档、脚本、补丁和探针源码。
+`backups/`、`blobs/`、`sysroot/`、`rescue/`、`ghidra*/`、`logs/`、`tmp/`
+等大文件/现场数据留在本地，已在 `.gitignore` 中排除。
