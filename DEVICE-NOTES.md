@@ -1,0 +1,67 @@
+# 设备操作规则（血的教训，2026-11-06）
+
+## 1. 每一步都要抓屏幕，不要靠属性推断
+
+```sh
+adb exec-out screencap -p > logs/screen-$(date +%H%M%S).png
+```
+`getprop init.svc.surfaceflinger=running`、`sys.boot_completed=1`、`mCurrentFocus=Launcher`
+**都不能证明屏幕正常**——今天就出现过三者全绿、`screencap` 却是整屏纯黑/开机动画的情况。
+
+## 2. 重启 SF 会让开机动画复活（本机核实）
+
+- `frameworks/native/services/surfaceflinger/StartPropertySetThread.cpp:33`
+  每次 SF 启动都 `property_set("service.bootanim.exit", "0")`；
+- `frameworks/base/services/core/java/com/android/server/wm/WindowManagerService.java:3528`
+  WMS 只在**开机时那一次**把它设成 `1`（有 `mBootAnimationStopped` 一次性保护）。
+
+结论：**开机完成后再 `start surfaceflinger`，bootanim 会被重新拉起且永不退出**，
+表现就是「明明 boot_completed=1，屏幕却一直停在开机动画」。
+
+修复：
+
+```sh
+adb shell setprop service.bootanim.exit 1     # bootanim 退出
+```
+彻底恢复用 `adb reboot`（正常开机流程里 WMS 会自己设 1）。
+
+## 3. 换 `/system/vendor/lib/egl/` 之前先确认 PVR 能连上
+
+```sh
+adb shell '/system/vendor/bin/b8000-gpu-init; echo rc=$?'   # 期望 SrvInit() -> 0
+tail -c 200 /cache/svc-b8000_gpu_init.log
+```
+`SrvInit() -> 4` / `PVRSRVInitSrvConnect: PVRSRVConnect failed` 时**不要**切 EGL，
+否则 SF 起不来，直接卡开机动画（今天就踩了）。
+
+## 4. 覆盖 `/system/bin|lib` 之后必须 chcon
+
+```sh
+adb shell 'ls -Z /system/lib/libgui.so'   # 期望 u:object_r:system_file:s0
+```
+`/system/bin/surfaceflinger` 必须是 `u:object_r:surfaceflinger_exec:s0`。
+`gpu-off.sh` 里的 `cp surfaceflinger.real surfaceflinger` 会丢 label，必须补 chcon。
+
+## 5. `pkill -f` 会杀掉自己（今天又踩了一次）
+
+```sh
+adb shell 'pkill -f "/system/bin/surfaceflinger"; ... 后续命令 ...'
+```
+`pkill -f` 匹配的是**整条 `adb shell '…'` 命令行**，于是后面所有命令都没执行
+（gpu-off.sh 没跑，设备停在 PVR 的 EGL 状态、屏幕卡住）。
+恢复办法：单独再跑一次 `gpu-off.sh` + `reboot`。
+
+不要用 `pkill -f`；用 `kill <pid>`，或 `stop surfaceflinger`。
+
+## 6. 抓崩溃现场（可用）
+
+`shim/libcrashpc.so`（LD_PRELOAD，sigaltstack，6 KB）会打印
+`sig / fault addr / pc / lr / sp`（带 dladdr 的库名+偏移），然后 `_exit(97)`。
+
+```sh
+adb push shim/libcrashpc.so /data/local/tmp/
+adb shell 'stop surfaceflinger; LD_PRELOAD=/data/local/tmp/libcrashpc.so \
+           /system/bin/surfaceflinger > /data/local/tmp/sf-out.log 2>&1 &'
+```
+注意：栈已经耗尽时，处理器里那段「按 SP 读栈」的十六进制 dump 会二次 fault，
+所以目前只有第一行有效。要拿到栈内容必须从**有效一侧**（页对齐后向上）读。

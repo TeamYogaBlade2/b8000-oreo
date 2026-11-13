@@ -1,0 +1,321 @@
+# PVR（4.4 blob）在 Android 8.1 上驱动 GPU —— 成果固化
+
+> **日期**：2026-11-09
+> **目标**：把 MT6589/B8000 上 4.4 时代的 PowerVR 用户空间 blob
+> （`1.12@2824438`）在 Android 8.1 上跑起来，并真正驱动显示与触摸。
+
+---
+
+## ⚠ 排查铁律
+
+1. **亮度不是问题。** 即使亮度为 0，屏幕依然清晰可见。严禁把「黑屏 / 看不清」
+   归因于亮度、背光、`screen_brightness` 或 `lcd-backlight`。
+2. **判断显示必须看内容**：摄像头画面 + 合成数据（fb0 / client_target 像素、
+   SurfaceFlinger 图层）。
+3. **屏幕结论必须先摄像头确认**，不得只凭 fb0 / dumpsys 推断。
+4. **需要用户动手的操作**（触摸、看屏幕、插拔、按键）立刻停下来请求配合。
+5. 除非用户显式要求，不要自动退回 SwiftShader / gralloc.default 基线。
+
+---
+
+## 一、当前状态：可用
+
+| 项目 | 状态 |
+|---|---|
+| 开机动画 | ✅ 正常显示 |
+| 锁屏 | ✅ 正常 |
+| Launcher 桌面 | ✅ 图标、搜索栏、时钟小部件 |
+| 应用启动 / 切换 | ✅ 时钟、设置实测 |
+| 设置界面滚动 | ✅ Developer options 完整渲染 |
+| 下拉通知栏 / Quick Settings | ✅ 展开、收起 |
+| 触摸 | ✅ 点击、滑动 |
+| 触摸小白点（show taps） | ✅ 稳定 |
+| PointerLocation 十字线 | ✅ 稳定（多点触控实测） |
+| 桌面壁纸 | ✅ 设置后正常显示 |
+
+`b8000.hwc.stat` 持续增长（`f`/`p` 同步），说明合成与翻页在正常工作。
+
+---
+
+## 二、当前设备上的文件版本
+
+```
+/system/lib/libEGL.so                         46923da99743af0d1867a67e29e7b359
+/system/lib/libui.so                          e63adb616ac488c6fcc0d456169a51e6
+/system/lib/libgui.so                         99e8527150dc23dd8d6b43180343cf3f
+/system/lib/libGLESv2.so                      02e511f40361db7a357a83d9eca85a35
+/vendor/lib/hw/gralloc.mt6589.so              834e1e0632cc42ff5f70621aee9ab76f   (MTK 原厂)
+/vendor/lib/hw/hwcomposer.mt6589.so           7a2995a7d1bf2f7ec83ab212a8a84fcd   (自写 shim)
+/vendor/lib/egl/libEGL_mtk.so                 6875588a4bf8c429baa42a4ffcef49ea
+/vendor/lib/libIMGegl.so                      805a21621db1ddb475e75e629912a538   (blob 未改)
+/vendor/lib/libpvrANDROID_WSEGL.so            c6db0c07a624a8bfd32b442097dd7e29   (blob 未改)
+```
+
+**关键点：PVR 的两个 blob 一个字节都没改。** 全部修复都在 AOSP 侧和自写 shim 里。
+
+---
+
+## 三、11 个真 bug 及修法
+
+### AOSP 侧（7 个）
+
+| # | 问题 | 修法 | 文件 |
+|---|---|---|---|
+| 1 | `eglCreateImageKHR` 自递归爆栈 | Loader 自符号检测：解析结果落在本进程 libEGL 内则按 `eglFoo→IMGeglFoo` 重新解析 | `frameworks/native/opengl/libs/EGL/Loader.cpp` |
+| 2 | `glEGLImageTargetTexture2DOES` 自递归 100% CPU 自旋 | 同上，自符号检测扩展到 libGLESv2/v3/v1_CM | 同上 |
+| 3 | `eglGetProcAddress` 对内置 GL 函数返回自己的包装层 | `init_api()` 常规解析失败后直接问 `IMGeglGetProcAddress` | 同上 |
+| 4 | 8.1 libui 全走 Gralloc2/HIDL，PVR 要 gralloc0 | 新增 `b8000_gralloc0.h`，module 版本 ≤0.3 时直接用 gralloc0 | `frameworks/native/libs/ui/` |
+| 5 | 跨进程 buffer 未在本进程注册 | `importBuffer` 里调 `m->registerBuffer()` | `GraphicBufferMapper.cpp` |
+| 6 | MTK gralloc 拒绝 usage `0x8000`（8.1 的 CURSOR 位） | `gralloc0Usage()` 掩掉该位 | `b8000_gralloc0.h` |
+| 7 | `gralloc0Module()` 缓存失败结果，zygote 早期失败后全进程继承 null | 只缓存成功结果 | 同上 |
+
+### 窗口路径 / 驱动交互（7 个）
+
+| # | 问题 | 修法 | 文件 |
+|---|---|---|---|
+| 8 | 驱动窗口记录缓存 `ANativeWindowBuffer*`，其 handle 内存在驱动仍使用时被释放 | **immortal handle**：第一次拿到有效 handle 就复制、注册、永不释放，让 ANB 指向副本。**必须在 `GetDrawableParameters` 调用之后做**（驱动是在函数内部才 dequeue 出 buffer 的） | `EGL/b8000_wsegl_hook.cpp` |
+| 9 | `getSlotFromBufferLocked()` 只比 handle 指针，而 gralloc 会回收 handle 内存 → 两个 slot 同址 → 入队解析到错误 slot | 先按 buffer 对象指针精确匹配，再退回 handle 匹配 | `libs/gui/Surface.cpp` |
+| 10 | `unlockAsync` 在 gralloc0 失败时直接返回错误 → surface 永远停在已锁定 | 失败时回退到 HIDL mapper，保证 lock/unlock 同后端 | `libs/ui/GraphicBufferMapper.cpp` |
+| 11 | shim HWC 用 CPU 逐像素混合 5 个全屏图层（~87ms/帧） | 改由 SurfaceFlinger 用 PVR 做 GPU 合成，shim 只做一次 memcpy；另加异步 flip 线程 | `hwcomposer.mt6589.so`（自写） |
+| 12 | `importBuffer` 直接返回调用方的 handle 指针，而它指向 binder parcel 里的临时副本，parcel 复用后变成别的数据（实测变成 UTF-16 字符串 `"android.ui.Surf..."`）→ 之后 `lock()` 永远 EINVAL | 拷贝一份 handle 内容（**不 dup fd**），返回稳定副本 | `GraphicBufferMapper.cpp` |
+| 13 | 拷贝出来的 handle 需要在 `freeBuffer` 里回收，否则内存泄漏 | 维护 clone 集合，`freeBuffer` 只 `free()` 自己那份内存，绝不释放底层 buffer | 同上 |
+| 14 | `lockAsync` 的 gralloc0 分支吞掉了 acquire `fenceFd` 且从不关闭 → 每次 lock 泄漏 1 个 fd，触摸时 system_server 每 3 秒涨 50-70 个 fd，撞到 1024 后 `Could not open input channel pair (EMFILE)` 崩溃、回开机动画 | `sync_wait(fenceFd, -1)` + `close(fenceFd)` | 同上 |
+
+### 附带修复（非 GPU）
+
+- `NetworkPolicyManagerService.initService()` 在 `isBandwidthControlEnabled()==false`
+  时跳过 `initCompleteSignal.countDown()`，导致开机必等 30 秒 ANR。
+  修法：`countDown()` 移进 `finally`。已修（`services.jar`）。
+
+---
+
+## 四、排查中踩过的坑（不要再犯）
+
+1. **`egltest3` 的 `dlopen("/data/local/tmp/pvr/libIMGegl.so")`** 加载了第二个未初始化的实例
+   → 所有 EGLImage 调用静默失败。探针必须用无路径 `dlopen` 命中已加载实例。
+2. **`Surface::lock` 里 disconnect/connect 重连** 会调 `freeAllBuffers()`，
+   把 SurfaceFlinger 还在用的 handle 释放 → 把「卡住」变成 use-after-free。
+   已移除。
+3. **在 libEGL 构造函数 / libhardware 里提前替换 gralloc 私有槽位**
+   （`module+0xc8` / `+0xf8`）会打死 surfaceflinger 甚至 system_server。
+   只能在 libui 里惰性包装。
+4. **重启 SF 会把 bootanim 重新拉起且永不退出**。
+   救法：`setprop service.bootanim.exit 1`。
+5. **`gpu-off.sh` 会连带删掉 shim HWC**，必须手动放回。
+6. **`adb push` 超过约 1MB 会打死 adbd**，必须 `split -b 100000` 分片 + `cat` 合并。
+7. **`adb remount` 有时会触发重启**，改用 `mount -o rw,remount /system`。
+8. **锁屏看起来和黑屏一模一样**（锁屏壁纸是黑的），且锁屏会让 SystemUI 的
+   StatusBar 窗口全屏 + 持有焦点，吃掉所有触摸。判断「卡死」前先看
+   `dumpsys input | grep FocusedWindow`。
+
+---
+
+## 五、安装 / 回滚
+
+- 安装脚本：`install-pvr-window.sh`
+- 恢复脚本：`recovery/restore-graphics.sh`
+- 备份：`backups/`（boot 分区、system 图形栈）
+- 大文件推送：`split -b 100000` 分片 → 逐片 `adb push` → 设备上 `cat c* > file`
+  → `md5sum` 校验 → `cp` 到 `/system` → `chmod 0644` → `chcon u:object_r:system_file:s0`
+
+---
+
+## 六、已解决的遗留（保留过程供参考）
+
+### 6.1 PointerLocation 十字线只画一次 —— 已修（bug 12）
+
+slot 缓存的 handle 指针指向 binder parcel 里的临时副本，parcel 复用后
+那块内存变成了别的数据。用 gdb 读到当时的垃圾内容是
+UTF-16 字符串 `"android.ui.Surf..."` —— 这就是铁证。
+修法见 bug 12/13。多点触控实测稳定。
+
+### 6.2 桌面壁纸黑 —— 同源，已修
+
+`ImageWallpaper` 走 CPU canvas，与 6.1 同一个根因。修好后设置壁纸即正常显示。
+
+### 6.3 「一闪进开机动画」—— fd 泄漏，已修（bug 14）
+
+采样数据（触摸期间每 2 秒采一次 system_server 的 fd 数）：
+
+```
+18:13:41  193
+18:14:27  550
+18:14:43  993
+18:14:46 1022   ← 上限 1024
+18:14:54  dead
+```
+
+其他进程（SF / launcher / SystemUI）完全稳定，所以泄漏只在 system_server 的
+触摸绘制路径上。原因是 `lockAsync` 吞掉 acquire fence 不关闭。
+修复后空闲/触摸下 fd 恒为 185。
+
+## 七、仍未解决
+
+1. ~~`screencap` 在 PVR 下不可用~~ —— **已恢复**（2026-11-09 实测：`screencap -p`
+   出 1280x800 PNG，2328 色，100% 非黑，画面内容正确）。
+2. MTK 原厂 HWC 的 `getMVA` 仍失败（内核无 M4U/ION MVA 节点），
+   原生 overlay 合成在改内核前不可用。
+3. 性能未做系统测量（目前 SF 帧时间约 10~12ms）。
+
+---
+
+## 八、稳定性测试结果（2026-11-09 18:35 ~ 19:02，27 分钟）
+
+脚本：`stability-test.sh`（每分钟采样，每 5 分钟一轮 UI 负载：
+通知栏展开/收起 → 桌面滑动 → 设置 → 返回 → 时钟 → 回桌面 → 解除锁屏）。
+
+| 指标 | 起 | 止 | 结论 |
+|---|---|---|---|
+| `uptime` | 116s | 1770s | 单调增长，**无重启** |
+| `system_server` pid | 532 | 532 | **未变化**（没崩过） |
+| `crash` 计数 | 0 | 0 | **零崩溃** |
+| `system_server` fd | 196 | 204 | 有波动（196/200/201/204），**无泄漏** |
+| `surfaceflinger` fd | 67 | 89 | 增长后稳定在 89（图层增加导致），无泄漏 |
+| HWC `f`/`p` | 2280 | 4800 | 同步增长，合成与翻页持续工作 |
+| 图层数 `n`/`c` | 4/3 | 5/4~6/5 | 随应用开关变化，负载确实生效 |
+| `MemFree` | 386MB | 27~84MB | 下降后稳定，属页面缓存占用 |
+
+**结论：27 分钟连续 UI 负载下，无崩溃、无重启、无 fd 泄漏，合成与呈现持续正常。**
+
+测试结束时摄像头确认：应用抽屉正常显示（计算器/日历/时钟/联系人/邮件/文件/图库/音乐/
+搜索/设置等图标齐全），顶部 PointerLocation 坐标条也在正常绘制。
+
+> 注：本轮之前有一次 3 分钟的测试被宿主机 USB 直通掉线打断
+> （`adb devices` 为空、`lsusb` 只剩摄像头），与系统稳定性无关。
+
+---
+
+## 九、调试日志清理（2026-11-09）
+
+移植过程中在热路径上加了很多 `ALOGI`（每次 buffer import、每次窗口 drawable
+参数查询、每次 queueBuffer 都打），会明显拖慢帧率。现在统一改成**受开关控制的日志**。
+
+### 机制
+
+新增 `frameworks/native/libs/ui/b8000_log.h`：
+
+```cpp
+#define B8LOGI(...) do { if (::b8000::debugLog()) ALOGI(__VA_ARGS__); } while (0)
+```
+
+`debugLog()` 在进程内**只读一次**开关并缓存，之后就是一次分支判断：
+
+1. `debug.b8000` 属性
+2. `b8000.debug` 属性
+3. `/data/local/tmp/b8000.debug` 标记文件
+
+### 打开 / 关闭
+
+```bash
+# 打开（system_server / surfaceflinger 这类系统域进程）
+adb shell setprop debug.b8000 1
+adb shell stop surfaceflinger; adb shell start surfaceflinger   # 或重启
+
+# 关闭
+adb shell setprop debug.b8000 0
+adb shell setprop b8000.debug 0
+adb shell rm -f /data/local/tmp/b8000.debug
+```
+
+> 开关在进程启动时读取并缓存，**改完要重启对应进程**才生效。
+> 应用进程受 SELinux 限制读不到属性，正常使用也不需要它们的日志；
+> 真要在应用里调试就临时改代码重编。
+
+### 效果
+
+- 默认情况下 `logcat | grep -cE "b8000|b8wrap"` = **0**
+  （只剩一条每个进程一次的 `gralloc0 module=...` 初始化日志）
+- 打开后 surfaceflinger 立刻能打出完整追踪（实测 540 行）
+- 实测 `b8000.hwc.perf`：`avg` 在 11~16ms 区间波动（60Hz 周期约 16.7ms），
+  其中 fence 等待 4~6ms
+
+### 保留的非开关日志
+
+- `b8000 gralloc0 alloc(...) failed` / `module unavailable`（ALOGE）
+- `b8000 gralloc0 registerBuffer failed`（ALOGW，仅失败时）
+- `b8000 gralloc0 lock/unlock failed`（ALOGW，仅失败时）
+- `B8000EGL no usable implementation` / `B8000GL ... unresolved`（ALOGW，每个符号一次）
+
+## 十、2026-11-10：WiFi 功能闭环 + 壁纸开机丢失（bug #15/16）
+
+### WiFi（详见 WIFI-PORT.md 第七节）
+
+四个卡点依次解决后，**WiFi 开关 / 连接 / DHCP / DNS / 外网 / 状态栏图标全部打通**：
+
+1. `libwifi-system.so` 里的 supplicant 服务名常量（不是 wificond）
+2. 内核 3.4 无 `FRA_UID_RANGE` → netd 加 uid 规则失败 → 接口进不了 netId → DNS 全挂
+3. 缺 `android.hardware.wifi.xml` → 没有 `FEATURE_WIFI` → **SystemUI 完全不画 Wi-Fi 图标**
+4. 开机 WifiService 抢跑失败后不重试 → 加 boot 脚本补 `svc wifi enable`
+
+### bug #15：替换 daemon 二进制后必须修 SELinux 标签
+
+`cp` 覆盖 `/system/bin/netd` → 标签退化成 `system_file` → init 的
+`ComputeContextFromExecutable()` 算不出 transition → 打印
+`EXEC scon EMPTY -> service disabled`（在 `/cache/dbg.log`）→ netd 不启动 →
+system_server 连不上 → **开机卡死在动画**。
+
+铁律：替换 `/system/bin/*`、`/system/vendor/bin/*` 后必须
+`restorecon <path>` 并 `ls -Z` 确认是 `<name>_exec`。
+
+### bug #16：每次重启壁纸变黑
+
+dumpsys 关键状态：`mService=null mEngine=null`，
+ServiceRecord `app=null`。logcat：
+
+```
+I ActivityManager: Start proc 789:com.android.systemui for service .ImageWallpaper
+I ActivityManager: Start proc 909:com.android.systemui for added application
+W ActivityManager: No pending application record for pid 789
+```
+
+开机早期 WallpaperManagerService 先 bind ImageWallpaper（起进程 789），
+紧接着 SystemUI 应用本身要起进程 909，789 被丢弃 →
+ImageWallpaper 的 ServiceRecord 不再有 app → 没人画壁纸。
+
+修法：`b8000-postboot.sh`（`on property:sys.boot_completed=1` 触发）睡 25s
+后检查 `dumpsys wallpaper`，若 `mService=null` 就 `am force-stop com.android.systemui`
+让它重新绑定（实测一次就恢复）。同时把 SystemUI 的进程启动时间缩短也有帮助
+（可选：`cmd package compile -m speed -f com.android.systemui`）。
+
+顺带：`b8000-wifi-up.sh` 在 supplicant 起来后按 `wifi_on` 补一次
+`svc wifi enable`（带重试），解决开机 WiFi 停在 unknown。
+
+### bug #17：全系统没有底部导航栏（2026-11-10）
+
+现象：设置里（以及所有应用）都没有底部导航栏，返回/主页/多任务全靠按键事件。
+
+根因：`device/lenovo/b8000/system.prop` 里
+
+```
+# B8000 has no physical back/home keys; force the on-screen navigation bar.
+qemu.hw.mainkeys=1
+```
+
+注释写的是"强制显示导航栏"，但 **取值语义是反的**：
+
+```java
+// PhoneWindowManager.init()
+String navBarOverride = SystemProperties.get("qemu.hw.mainkeys");
+if ("1".equals(navBarOverride))      mHasNavigationBar = false;
+else if ("0".equals(navBarOverride)) mHasNavigationBar = true;
+```
+
+所以 `1` = 隐藏导航栏。framework 默认 `config_showNavigationBar=false`，
+再被这个属性覆盖一次，导航栏在整台设备上都没了。
+
+修法：改 `qemu.hw.mainkeys=0`（源码 system.prop + 设备 /system/build.prop）。
+
+实测（重启后）：
+
+```
+qemu.hw.mainkeys = 0
+Window #0 Window{f958ace u0 NavigationBar}
+mFrame=[0,752][1280,800]  mHasSurface=true  isOnScreen=true  isVisible=true
+Surface: shown=true rect=(0.0,752.0) 1280.0 x 48.0
+appBounds 高度 728 = 800 - 48，应用内容会自动避开导航栏
+```
+
+踩坑记录：一开始把 `setprop qemu.hw.mainkeys 0` 写在
+`/system/etc/init/b8000-gfx.rc` 的 `on init` 里，**完全不生效** ——
+`/system/etc/init/*.rc` 是在 `on init` 触发之后才解析的。要早期生效只能改
+build.prop（或 boot 镜像里的 `/init.<hardware>.rc`，那是 ramdisk，只读）。

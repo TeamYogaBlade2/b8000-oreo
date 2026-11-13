@@ -1,0 +1,29 @@
+--- a/frameworks/native/libs/gui/Surface.cpp
++++ b/frameworks/native/libs/gui/Surface.cpp
+@@ -21,6 +21,7 @@
+ #include <gui/Surface.h>
+ 
+ #include <inttypes.h>
++#include <atomic>
+ 
+ #include <android/native_window.h>
+ 
+@@ -510,6 +511,18 @@
+                                                                                   : nullptr);
+     mLastDequeueDuration = systemTime() - startTime;
+ 
++    // B8000 PVR port probe: record every dequeue attempt with its result.
++    {
++        static std::atomic<int> sB8000Deq(0);
++        int probeN = sB8000Deq.fetch_add(1);
++        if (result < 0 || probeN < 6) {
++            ALOGE("B8000 DEQUEUE n=%d res=%d w=%u h=%u fmt=0x%x usage=%#" PRIx64
++                  " this=%p consumer=%s",
++                  probeN, result, reqWidth, reqHeight, reqFormat, reqUsage,
++                  this, getConsumerName().string());
++        }
++    }
++
+     if (result < 0) {
+         ALOGV("dequeueBuffer: IGraphicBufferProducer::dequeueBuffer"
+                 "(%d, %d, %d, %#" PRIx64 ") failed: %d",

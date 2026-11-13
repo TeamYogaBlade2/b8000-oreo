@@ -1,0 +1,19 @@
+# Large binary artifacts / scratch dirs (kept on disk, not in git)
+backups/
+blobs/
+ghidra/
+ghidra1214/
+logs/
+rescue/
+solib/
+sysroot/
+tmp/
+tombstones/
+*.img
+*.so
+*.odex
+*.vdex
+*.art
+
+# built probe binaries (sources are tracked)
+shim/b8000-*
