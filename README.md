@@ -10,6 +10,8 @@
 | 开机 / 显示 / 触摸 | ✅ |
 | PowerVR SGX544MP（4.4 blob） | ✅ |
 | WiFi（MT6628） | ✅ 固件/连接/DNS/校验/信号格全通 |
+| 外置 microSD | ✅ vold 挂载 + 读写（含 superfloppy 卡） |
+| USB OTG U 盘 | 🚧 待验证 |
 | 音频 / 背光 / USB / adb | ✅ |
 | 蓝牙 / GPS / FM | 未做 |
 
@@ -20,6 +22,7 @@ WiFi 最终 `system.img`：md5 `dc6446af92376c28942c239849ef3d3f`。
 | 文档 | 内容 |
 |---|---|
 | `../device/lenovo/b8000/WIFI.md` | **WiFi 维护手册（最终版，优先看这个）** |
+| `../device/lenovo/b8000/STORAGE.md` | 外置 microSD / USB OTG 挂载说明 |
 | `WIFI-PORT.md` | WiFi 完整排查过程 + 本次回归/修复记录 |
 | `STATUS-PVR-8.1.md` | PVR/显示栈成果固化 |
 | `SUCCESS-WINDOW-PATH.md` | PVR 窗口路径长文 |
