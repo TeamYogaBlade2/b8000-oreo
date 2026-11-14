@@ -359,3 +359,62 @@ gralloc/EGLImage 的 stride，见后续。
 
 提交：`8c918693 b8000: force software bitmaps to work around hardware bitmap corruption`
 
+### bug #19（2026-11-14）：1 GB 无 swap → kswapd/IO thrash 再次卡死
+
+F-Droid 硬件位图修好后，设备又出现“卡死”。这次不是 EINT 风暴：
+
+```
+EINT: 106（不增长）
+load average: 35.96 / 20.35 / 13.50
+MemFree: 13 MB, Cached 28 MB
+400%cpu  0%idle  313%iow
+kswapd0   D 28%
+mmcqd/0   D  9%
+com.apkpure.aegon  96 MB RES  D (sleep_on_page_killable)
+```
+
+根因：**1 GB RAM + 完全没有 swap**。强制软件位图（bug #18）会多占
+heap，再叠加 APKPure 这类重应用，直接把内存打满；内核进入
+kswapd/块设备回收抖动，`am force-stop` 都因为进程处于 D 状态而卡住。
+LMK 也不可靠（没有 memcg，日志里是 `Error opening /dev/memcg/...`）。
+
+修法：启用 **512 MB zram swap**（内核已有 zram0）：
+
+```
+device/lenovo/b8000/rootdir/b8000-zram.sh
+device/lenovo/b8000/rootdir/b8000-zram.rc
+```
+
+`b8000_zram` 在 `sys.boot_completed=1` 时执行：
+
+```sh
+echo 536870912 > /sys/block/zram0/disksize
+mkswap /dev/block/zram0
+swapon /dev/block/zram0
+echo 100 > /proc/sys/vm/swappiness
+```
+
+实测（重启后）：
+
+```
+/proc/swaps: /dev/block/zram0  524284k
+MemFree: 498 MB
+CPU: 347% idle
+init.svc.b8000_zram: stopped（oneshot 完成）
+```
+
+紧急恢复手段（不重启）：
+
+```sh
+am kill-all
+am force-stop <大内存应用>
+# root: echo 3 > /proc/sys/vm/drop_caches
+```
+
+注意：zram 只是兜底；软件位图的内存开销仍在。如果后续继续出现
+内存压力，考虑只对 F-Droid 强制软件位图，或根治 gralloc/EGLImage
+stride 后恢复 hardware bitmap。
+
+提交：`887f787 b8000: enable 512MB zram swap at boot`
+
+
