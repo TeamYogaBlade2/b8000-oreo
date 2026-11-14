@@ -459,10 +459,12 @@ if (!bitmapHandle->isHardware()) {
 
 提交：`5235fa74 b8000: stop aborting when a software bitmap asks for its gralloc buffer`
 
-顺带观察（未修）：本机 `dumpsys sensorservice` 显示 **No Sensors on the
-device**，即没有方向传感器。APKPure 这类强制竖屏的 app 会把 display
-转到 rotation 3；退出后 WMS 不会自己转回 0，桌面/其他应用会保持
-800x1280 横躺。临时恢复：
+顺带观察（已由 bug #21/#22 修复）：本机 `dumpsys sensorservice` 显示
+**No Sensors on the device**，即没有方向传感器。APKPure 这类强制竖屏的
+app 会把 display 转到 rotation 3；退出后 WMS 不会自己转回 0，桌面/其他
+应用会保持 800x1280 横躺。
+
+当时的临时恢复（现在不需要了）：
 
 ```sh
 settings put system accelerometer_rotation 0
@@ -470,6 +472,89 @@ settings put system user_rotation 0
 ```
 
 （改设置会触发 WMS 重新计算旋转，display 立即回到 1280x800。）
+
+### bug #21（2026-11-14）：LMK 实际没工作 → APKPure 启动极慢 / ANR
+
+现象：系统起来后 APKPure 冷启动要一两分钟，卡在 splash 或白屏，
+有时弹 "APKPure isn't responding"；`MemFree` 只剩 20 MB，zram 用到
+350 MB+，load 15+。
+
+排查：
+
+```
+ro.config.low_ram = true
+lmkd 已运行，但 /sys/module/lowmemorykiller/parameters/minfree = 0,0,0,0,0,0
+/dev/memcg 是空目录（没有 memory.usage_in_bytes / memory.pressure_level）
+lmkd 日志: Error opening /dev/memcg/apps/uid_.../memory.soft_limit_in_bytes
+```
+
+根因：
+
+- 内核没有可用的 memory cgroup（CONFIG_MEMCG 未生效），userspace lmkd
+  既拿不到 pressure event，也没有 per-app 统计；
+- 同时 `ro.config.low_ram=true` 让 lmkd 把设备当成 Go device，
+  `use_inkernel_interface=false`，于是它把内核 LMK 的 minfree/adj
+  全部写成 0；
+- 结果：整机**没有任何 low memory killer**。后台进程只增不减，1 GB
+  内存只能靠 zram 硬扛，重应用启动时就是持续 swap thrash。
+
+修法（`system/core/lmkd/lmkd.c`）：
+
+```c
+has_inkernel_module = !access(INKERNEL_MINFREE_PATH, W_OK);
+/* 有内核模块就优先用内核 LMK；本机没有 memcg，userspace 路径不可用 */
+use_inkernel_interface = has_inkernel_module;
+```
+
+重启后：
+
+```
+/sys/module/lowmemorykiller/parameters/minfree
+    18432,23040,27648,32256,36864,46080   （页，72/90/108/126/144/180 MB）
+adj 0,100,200,300,900,906
+```
+
+`Displayed com.apkpure.aegon/...MainTabActivity: +8s211ms`（之前 ~90 s
+甚至 ANR），启动到内容加载完成约 40 s，zram 基本不再增长。
+
+提交：`2b7eefe lmkd: prefer the in-kernel LMK when there is no memory cgroup`
+
+### bug #22（2026-11-14）：竖屏 app 让整个 display 横躺 / 窄条 letterbox
+
+现象：打开 APKPure 后整个界面相对 1280x800 的屏幕转了 90°，退出后
+桌面也横躺；用户描述为"用横屏显示竖屏内容"。
+
+根因：面板是 1280x800 横屏，且**没有方向传感器**。APKPure 请求竖屏时
+WMS 把 display 转到 rotation 3（800x1280）；之后 unspecified 的桌面
+因为没法读传感器，rotation 一直保持 3。
+
+修法分两层：
+
+1. `device/lenovo/b8000/overlay/.../config.xml`：
+
+   ```xml
+   <bool name="config_forceDefaultOrientation">true</bool>
+   ```
+
+   `PhoneWindowManager` 初始化时 `1280x800 @160dpi` 满足
+   `longSizeDp >= 960 && shortSizeDp >= 720`，`mForceDefaultOrientation`
+   生效，`rotationForOrientationLw()` 永远返回 `ROTATION_0`。
+
+2. 只做第 1 步时，竖屏 app 会触发 WMS 的 "alt orientation"，把逻辑
+   display 缩成 615x800 的竖屏 letterbox（两边大黑边）。因此在
+   `PhoneWindowManager.rotationHasCompatibleMetricsLw()` 里，强制默认
+   方向时直接返回 `true`，让 app 拿完整的 1280x752 横屏窗口。
+
+实测：打开 APKPure 后 `dumpsys window displays` 始终是
+`init=1280x800 cur=1280x800 app=1280x752`，APKPure 直接以横屏平板
+布局铺满全屏；退出后桌面保持 1280x800；F-Droid 图片仍正常。
+
+提交：
+
+```
+c8d93b1 b8000: force fixed landscape orientation
+892194eb b8000: keep full landscape bounds for portrait apps
+```
 
 
 

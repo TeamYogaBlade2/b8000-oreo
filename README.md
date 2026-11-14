@@ -14,6 +14,8 @@
 | 图片渲染（Coil/hardware bitmap） | ✅ 强制软件位图，F-Droid 截图正常 |
 | 内存（1 GB / 无 swap） | ✅ 512 MB zram swap，防 kswapd 卡死 |
 | APKPure 导致 system_server abort | ✅ 软件位图取 GraphicBuffer 不再 fatal |
+| 低内存回收（LMK） | ✅ 改用内核 LMK，minfree/adj 生效 |
+| 竖屏 app 旋转 / 窄条 letterbox | ✅ 固定横屏 + 全屏窗口 |
 | 外置 microSD | ✅ vold 挂载 + 读写（含 superfloppy 卡） |
 | USB OTG U 盘 | 🚧 待验证 |
 | 音频 / 背光 / USB / adb | ✅ |
