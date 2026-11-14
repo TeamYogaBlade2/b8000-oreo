@@ -324,3 +324,38 @@ appBounds 高度 728 = 800 - 48，应用内容会自动避开导航栏
 `/system/etc/init/b8000-gfx.rc` 的 `on init` 里，**完全不生效** ——
 `/system/etc/init/*.rc` 是在 `on init` 触发之后才解析的。要早期生效只能改
 build.prop（或 boot 镜像里的 `/init.<hardware>.rc`，那是 ramdisk，只读）。
+
+### bug #18（2026-11-14）：F-Droid 硬件位图渲染错乱
+
+现象：F-Droid 2.0.3 的应用详情页里，横向截图（1080x1920 PNG）显示成
+花屏横线 + 底部大块黑色；同一页的小图标和顶部 banner 正常。
+
+排查：
+
+- 从 `/data/data/org.fdroid.fdroid/cache/coil/` 拉出缓存图，`file`
+  显示是合法 PNG；在主机打开内容正常。
+- 同一个 PNG 放进 `/sdcard/Pictures/`，用 AOSP Gallery 打开，
+  显示完全正常。
+- F-Droid 用 **Coil 3**，默认 `allowHardware=true`，大图会解码成
+  `Bitmap.Config.HARDWARE`；硬件位图由 gralloc 分配、再经 EGLImage
+  采样。本机 PVR/gralloc 的 EGLImage 路径对 stride 处理有误，
+  采样出来的纹理就是错行的。
+
+修法（`frameworks/base/core/jni/android/graphics/BitmapFactory.cpp`）：
+
+```cpp
+isHardware = GraphicsJNI::isHardwareConfig(env, jconfig);
+/* B8000: force software bitmaps (PVR/gralloc EGLImage stride bug) */
+isHardware = false;
+```
+
+即所有 `BitmapFactory` 解码都走软件位图（ARGB_8888），不再创建
+hardware bitmap。实测 F-Droid 的 FOSS Browser banner 和 6 张截图
+全部正常。
+
+代价：失去 hardware bitmap 的 GPU 内存/零拷贝优化，图片多的应用
+会多一点 heap/CPU；在 1GB 设备上目前可接受。真正的根治是修
+gralloc/EGLImage 的 stride，见后续。
+
+提交：`8c918693 b8000: force software bitmaps to work around hardware bitmap corruption`
+
