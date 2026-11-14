@@ -55,6 +55,15 @@ sync
 
 详见 `../device/lenovo/b8000/WIFI.md` 与 `../FLASH-GUIDE.md`。
 
+## 截图
+
+```sh
+scripts/screencap.sh /tmp/b8000.png <adb-serial>
+```
+
+这台设备的 adbd 只支持 pty，`adb exec-out screencap -p > x.png`
+会把 PNG 二进制流改写坏；必须先在设备上落盘再 `adb pull`。
+
 ## 仓库说明
 
 这个仓库只跟踪文档、脚本、补丁和探针源码。
