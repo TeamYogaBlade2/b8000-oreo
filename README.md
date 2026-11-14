@@ -10,6 +10,7 @@
 | 开机 / 显示 / 触摸 | ✅ |
 | PowerVR SGX544MP（4.4 blob） | ✅ |
 | WiFi（MT6628） | ✅ 固件/连接/DNS/校验/信号格全通 |
+| WiFi EINT 风暴 / 卡死 | ✅ 检测到假中断后自动降级 polling |
 | 外置 microSD | ✅ vold 挂载 + 读写（含 superfloppy 卡） |
 | USB OTG U 盘 | 🚧 待验证 |
 | 音频 / 背光 / USB / adb | ✅ |

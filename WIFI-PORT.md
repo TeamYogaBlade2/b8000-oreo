@@ -851,5 +851,73 @@ svc wifi disable
 2. 或换用不会被芯片拉住的中断清除序列；
 3. 兜底是 watchdog：检测 EINT 速率过高时自动断电 + 重启 WiFi。
 
+## 十二、2026-11-14 卡死修复：EINT 风暴自动降级 polling
+
+### 内核侧实测（已确认）
+
+在 `sdio_irq.c` / `hif_sdio.c` / `mtk6628 sdio.c` 加限频日志后，
+风暴现场是：
+
+```
+b8000sdio: single_irq func=1 cccr_intx=0x00 ret=0
+b8000hif: entry func=1 idx=0 irq_en=1
+b8000wlan: entry flag=0x0
+b8000wlan: irq clr=0 whisr=0x0 flag=0x0
+b8000wlan: ist status=0x0
+```
+
+即：
+
+- `CCCR_INTx = 0`：卡上没有任何 function 挂起中断；
+- `WHISR = 0`：WLAN 也没有中断状态；
+- 但 EINT9（GPIO128，level-low）一直被拉住，
+  `ksdioirqd/mmc2` 每 5 秒被唤醒 4~6 万次。
+
+触发点是 **WiFi 连接/扫描之后**，不是单纯上电；与流量无关
+（`wlan0` RX/TX 为 0 时也风暴）。已排除：
+
+| 测试 | 结果 |
+|---|---|
+| `svc wifi disable` | EINT 仍 ~9k/s |
+| `iw ... set power_save off` | 无效 |
+| 强制 PS=CAM（内核改） | 无效 |
+| WMT `-func-off 0/1/2/3` | 无效 |
+| 整颗芯片 `EXT_CHIP_PWR_OFF` | **立刻停止** |
+
+### 修法（hybrid：正常走 EINT，风暴时降级 polling）
+
+`kernel/drivers/mmc/core/sdio_irq.c` 的 single-IRQ 快路径：
+
+1. 每次 IRQ 读一次 `SDIO_CCCR_INTx`；
+2. 如果连续 100 次 `pending == 0`，判定为假中断风暴；
+3. 清掉 `MMC_CAP_SDIO_IRQ` 并调用 `enable_sdio_irq(host, 0)`
+   把 EINT9 mask 掉；
+4. `sdio_irq_thread` 自动切到 10ms 轮询 `CCCR_INTx`。
+
+正常情况仍走硬件中断；只有芯片进入这种“EINT 拉住但状态为 0”
+的异常状态才降级，避免永久牺牲性能。
+
+### 实测（hybrid 内核，WiFi 已连接）
+
+```
+EINT: 106（5 秒内不增长，之前是 ~1M/分钟）
+ksdioirqd/mmc2: 0% CPU
+ping www.baidu.com: 28ms, 0% loss
+everValidated{true} lastValidated{true}
+adb push 4.7MB over WiFi: 2.2MB/s
+```
+
+内核提交：`cd3f45ab208 b8000: fall back to SDIO polling on MT6628 spurious EINT storm`。
+
+### 排查命令
+
+```sh
+grep "^148:" /proc/interrupts        # EINT 计数，5 秒不涨即正常
+top -n 1 -b | grep -E "ksdio|tx_thread"
+dmesg | grep b8000sdio               # 是否触发降级
+/system/vendor/bin/b8000-wmtloader -off   # 应急：整芯片断电
+```
+
+
 
 
