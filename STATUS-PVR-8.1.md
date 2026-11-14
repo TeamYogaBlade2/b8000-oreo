@@ -417,4 +417,59 @@ stride 后恢复 hardware bitmap。
 
 提交：`887f787 b8000: enable 512MB zram swap at boot`
 
+### bug #20（2026-11-14）：打开 APKPure 导致 system_server SIGABRT / 进开机动画
+
+现象：APKPure 3.20.8201 启动到 `FirstSeemPageActivity` 切
+`MainTabActivity` 时，`system_server` 直接 `SIGABRT`，zygote 重启，
+屏幕回到开机动画。每次必现。
+
+日志：
+
+```
+F Bitmap  : Hardware config is only supported config in Bitmap_getGraphicBuffer
+F libc    : Fatal signal 6 (SIGABRT), code -6 in tid ... (Binder:...), pid ... (system_server)
+```
+
+根因：`TaskSnapshotLoader.loadTask()` 用
+`options.inPreferredConfig = Config.HARDWARE` 解码 Recents 里持久化的
+快照，然后调用 `Bitmap.createGraphicBufferHandle()`。而 bug #18 把
+`BitmapFactory` 全局改成软件位图，于是这里拿到的是 `ARGB_8888`，
+`Bitmap_getGraphicBuffer` 的 `LOG_ALWAYS_FATAL_IF(!isHardware)` 直接把
+system_server 打死。APKPure 启动时 WMS 加载它的任务快照，正好走这条路。
+
+修法（`frameworks/base/core/jni/android/graphics/Bitmap.cpp`）：
+不再 fatal。软件位图先 `Bitmap::allocateHardwareBitmap()` 复制成硬件
+位图，再返回它的 `GraphicBuffer`；分配失败返回 `NULL`，两个调用方
+本来就会处理空 buffer。
+
+```cpp
+if (!bitmapHandle->isHardware()) {
+    SkBitmap src;
+    bitmapHandle->bitmap().getSkBitmap(&src);
+    sk_sp<Bitmap> hwBitmap = Bitmap::allocateHardwareBitmap(src);
+    if (!hwBitmap.get()) { ALOGW(...); return NULL; }
+    sp<GraphicBuffer> buffer(hwBitmap->graphicBuffer());
+    return createJavaGraphicBuffer(env, buffer);
+}
+```
+
+实测（重启后）：Recents 能正常加载 APKPure 快照；连续启动 APKPure、
+进出 Recents、打开 F-Droid，`system_server` pid 不变，无 tombstone，
+无 `Fatal signal`。zram 同时工作（`/proc/swaps` used 有增长）。
+
+提交：`5235fa74 b8000: stop aborting when a software bitmap asks for its gralloc buffer`
+
+顺带观察（未修）：本机 `dumpsys sensorservice` 显示 **No Sensors on the
+device**，即没有方向传感器。APKPure 这类强制竖屏的 app 会把 display
+转到 rotation 3；退出后 WMS 不会自己转回 0，桌面/其他应用会保持
+800x1280 横躺。临时恢复：
+
+```sh
+settings put system accelerometer_rotation 0
+settings put system user_rotation 0
+```
+
+（改设置会触发 WMS 重新计算旋转，display 立即回到 1280x800。）
+
+
 
