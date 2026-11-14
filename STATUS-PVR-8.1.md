@@ -556,5 +556,68 @@ c8d93b1 b8000: force fixed landscape orientation
 892194eb b8000: keep full landscape bounds for portrait apps
 ```
 
+### bug #23（2026-11-14）：意外关机 = PVR/ION 内核 panic
+
+现象：设备在 2026-11-13 21:30、2026-11-14 14:27、14:58 三次无预警
+重启，屏幕直接回开机动画。电池 49%、温度 29–36 °C，不是没电也不是
+过热。
+
+取证（`/data/system/dropbox/SYSTEM_LAST_KMSG@*.txt.gz`，三次完全
+相同的调用栈）：
+
+```
+ram console header, hw_status: 5        <- 正常重启是 hw_status: 2
+Kernel panic - not syncing: Fatal exception
+Backtrace:
+  ion_handle_validate+0x0/0x30
+  ion_sg_table+0x34/0x78
+  IonImportBufferAndAcquirePhysAddr+0xd4/0x360
+  PVRSRVMapIonHandleKM+0x1ac/0x524
+  PVRSRVMapIonHandleBW+0xf8/0x230
+  BridgedDispatchKM+0x1c4/0x234
+  PVRSRV_BridgeDispatchKM+0x20c/0x3dc
+  sys_ioctl
+Code: ... (e591101c)        <- ldr r1, [r1, #0x1c]
+r1 = 0xfffffea / 0xffffffea <- ERR_PTR(-EINVAL)
+进程: Binder:215_3 / Binder:215_4 = SurfaceFlinger (pid 215) 的 binder 线程
+```
+
+根因在 MTK PVR 内核驱动：
+
+`mediatek/platform/mt6589/kernel/drivers/gpu/pvr/services4/srvkm/env/linux/ion.c`
+
+```c
+psImportData->apsIonHandle[i] = ion_import_dma_buf(psIonClient, fd);
+if (psImportData->apsIonHandle[i] == IMG_NULL) {   /* 只判了 NULL */
+    ...
+}
+psSgTable = ion_sg_table(psIonClient, psImportData->apsIonHandle[i]);
+```
+
+`ion_import_dma_buf()` 失败返回的是 `ERR_PTR(-EINVAL)`，不是 NULL。
+于是错误指针被当成 `struct ion_handle *` 传给 `ion_sg_table()`，
+`ion_handle_validate()` 解引用 `[r1 + 0x1c]` 直接 panic。
+
+触发条件：SurfaceFlinger 在 GPU 合成 / 创建 EGLImage 时导入了一个
+已经失效的 ION fd（gralloc buffer 被并发释放或 fd 过期）。内核本应
+把这个错误返回给用户态，结果整机被看门狗复位。
+
+修复（待应用，未编译/未上机）：
+
+```c
+psImportData->apsIonHandle[i] = ion_import_dma_buf(psIonClient, fd);
+if (IS_ERR(psImportData->apsIonHandle[i]) ||
+        psImportData->apsIonHandle[i] == IMG_NULL) {
+    /* 清成 NULL，避免 exitFailImport 的循环对 ERR_PTR 调 ion_free() */
+    psImportData->apsIonHandle[i] = IMG_NULL;
+    eError = PVRSRV_ERROR_BAD_MAPPING;
+    goto exitFailImport;
+}
+```
+
+效果：非法 fd 只会让这次 EGLImage 映射失败（SF 打错误日志），
+不再 panic/重启。注意这个 bug 在 11-13 就出现过，早于今天的
+bitmap/横屏/LMK 改动，不是新回归。
+
 
 
