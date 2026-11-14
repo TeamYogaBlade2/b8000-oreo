@@ -706,6 +706,62 @@ F/libc (1218): Fatal signal 6 (SIGABRT), code -6 in tid 6407 (RenderThread) pid 
 持久 logcat，或者继续给 PVR/HWC 加日志。压测触发的这次不能代表
 日常使用。
 
+### bug #24（2026-11-14 19:26）：SF 在 WSEGL 里空指针崩溃 → 已修
+
+用户反馈“用浏览器时又重启”，日志与 16:25/17:07 完全同一签名：
+
+```
+F/libc (215): Fatal signal 11 (SIGSEGV), code 1, fault addr 0x0  tid 215 (surfaceflinger)
+F/libc (1653): Fatal signal 11 (SIGSEGV), code 1, fault addr 0x34 tid 1789 (android.anim) pid 1653 (system_server)
+F/libc (1922): Fatal signal 6 (SIGABRT), code -6 tid 2187 (RenderThread) pid 1922 (systemui)
+```
+
+内核日志没有 panic（`/proc/last_kmsg` 空），所以继续用 gdbserver 抓
+SF。gdb 捕获到：
+
+```
+Thread 1 "surfaceflinger" received signal SIGSEGV
+pc 0xb5012de2
+=> ldr.w r1, [lr]        ; lr = 0
+```
+
+反查 PC：指令序列 `ldr.w lr,[sp,#60] / mov r0,r11 / ldr r2,[sp,#20] /
+ldr r3,[sp,#24] / ldr.w r1,[lr]` 与
+`libpvrANDROID_WSEGL.so` 文件偏移 `0xdd8` 完全匹配，即
+`WSEGL_GetDrawableParameters` 里调用完 gralloc 的 `module+0xc8` 之后，
+从 `[sp,#60]` 取出 out 指针并解引用。
+
+根因：`frameworks/native/libs/ui/b8000_gralloc0_wrap.cpp` 把
+`module+0xc8`（vendor “get params”）换成了裸寄存器 trampoline
+`wrapGetEntry`。这个 trampoline 对参数的假设不可靠，vendor 函数有时
+返回 0 但没有填 out 槽，WSEGL 随后解引用 0 → SF 崩，system_server /
+SystemUI / 前台 app 的 RenderThread 被一起带走。
+
+修法：默认**不安装** get hook（`b8000.wrapget` 默认 0），只保留
+`module+0xf8` 的 map hook；需要调试时
+`setprop b8000.wrapget 1` 再重启进程。
+
+验证：
+
+```
+/system/lib/libui.so  md5 3faba5e886ceddcd283f62cdfbcdcb17
+getprop b8000.wrapget  -> 空（默认关闭）
+浏览器 + Minecraft + F-Droid + Gallery + Termux（MemFree ~39MB）
+连续滚动/点链接 6 轮：system_server 601、surfaceflinger 663 不变，
+无 Fatal signal，页面/图片渲染正常。
+```
+
+提交：
+
+```
+frameworks/native  657758b b8000: disable the WSEGL gralloc get-params trampoline by default
+```
+
+注意：这修的是 **GPU 用户态崩溃**；18:49 那种
+`WATCHDOG KILLING SYSTEM PROCESS: Blocked in handler on ActivityManager`
+是内存/IO thrash（合成压测下才会出现），与 WSEGL 崩溃是两件事。
+
+
 
 
 
