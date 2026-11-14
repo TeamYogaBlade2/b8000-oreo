@@ -619,5 +619,53 @@ if (IS_ERR(psImportData->apsIonHandle[i]) ||
 不再 panic/重启。注意这个 bug 在 11-13 就出现过，早于今天的
 bitmap/横屏/LMK 改动，不是新回归。
 
+#### 修复与上机验证（2026-11-14 23:30）
+
+源码提交：`db5bd1ceb0e pvr: don't feed an ERR_PTR to ion_sg_table`
+
+编译（按 KERNEL-FIX 文档，user 模式干净重建）：
+
+```sh
+cd ~/source/android_kernel_lenovo_b8000-new
+./makeMtk -t -o=TARGET_BUILD_VARIANT=user blade10 n k
+# kernel_blade10.bin  d2edd2082b028b6d15b968a378e5c3bd
+```
+
+打包 + 刷入（boot 分区在 mmcblk0 + 0x2180000 = sector 68608）：
+
+```sh
+python3 rev-work/scripts/pack-boot.py <kernel_blade10.bin> \
+        out/target/product/b8000/ramdisk.img /tmp/boot-pvrfix.img
+# boot.img 4,722,688 B, md5 ff2dea4aefbced5c16cf3094cccc532c
+adb push /tmp/boot-pvrfix.img /data/local/tmp/
+dd if=/data/local/tmp/boot-pvrfix.img of=/dev/block/mmcblk0 \
+   bs=512 seek=68608 count=9224
+sync
+# 回读 md5 = ff2dea4a...（一致）
+```
+
+刷前备份：`/data/local/tmp/boot-before-pvrfix.img`
+（6,291,456 B，md5 `3ace79330e541cf740fd4a81425d055f`，主机也留了一份）。
+
+验证：
+
+```
+uname -a -> 3.4.67 #1 SMP PREEMPT Sat Nov 14 23:27:38 CST 2026   （新内核）
+dumpsys SurfaceFlinger -> PowerVR SGX 544MP / GLES 2.0            （PVR 正常）
+Minecraft 1.18.10 启动并正常渲染（重 GPU/ION 压力）
+dumpsys window displays -> 1280x800（强制横屏仍在）
+minfree -> 18432,...（内核 LMK 仍在）
+/proc/last_kmsg -> 0 字节（本次启动无 panic）
+```
+
+反汇编确认 `IonImportBufferAndAcquirePhysAddr` 里已经编译进
+`cmn r0,#4096` / `IS_ERR` 分支，错误指针会走 `PVRSRV_ERROR_BAD_MAPPING`
+而不是 `ion_sg_table()`。
+
+注意：验证时设备上 **APKPure 已被卸载**（`pm list packages` 无
+`com.apkpure.aegon`，`/data/data/com.apkpure.aegon` 也不存在），
+所以这轮没能再跑 APKPure；需要的话重新安装后再压测。
+
+
 
 
