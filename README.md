@@ -65,6 +65,8 @@ scripts/screencap.sh /tmp/b8000.png <adb-serial>
 
 这台设备的 adbd shell 走 pty，`adb exec-out screencap -p > x.png`
 会把 PNG 二进制流改写坏；必须先在设备上落盘再 `adb pull`。
+`WARNING: linker: ... unused DT entry` 是 4.4 PowerVR/gralloc blob 打在
+stderr 的无害警告，不要用 `2>&1` 把它并进文件。
 
 ## 仓库说明
 

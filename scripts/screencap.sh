@@ -1,6 +1,10 @@
 #!/bin/sh
 # B8000 adb 截图
 #
+# 注意：`WARNING: linker: ... unused DT entry` 是 stderr，来自 4.4
+# PowerVR/gralloc blob，本身无害；不要用 `2>&1` 把它并进 PNG。
+# 直接 `screencap -p <file>` 或本脚本的“落盘 + pull”即可。
+#
 # 这台设备的 adbd shell 走 pty，`adb exec-out screencap -p > x.png`
 # 会把二进制流按 tty 规则改写，得到的 PNG 是坏的（file 显示 data）。
 # 正确做法：在设备上落盘，再 adb pull。
