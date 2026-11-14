@@ -666,6 +666,47 @@ minfree -> 18432,...（内核 LMK 仍在）
 `com.apkpure.aegon`，`/data/data/com.apkpure.aegon` 也不存在），
 所以这轮没能再跑 APKPure；需要的话重新安装后再压测。
 
+#### 后续：刷内核后又出现一次“开机动画”（2026-11-14 17:07）
+
+现象：`system_server` 重启、出现开机动画，但**设备没有重启**
+（uptime 连续，内核还是新内核）。
+
+日志（同一毫秒级窗口，四个进程一起挂）：
+
+```
+F/libc ( 215): Fatal signal 11 (SIGSEGV), code 1, fault addr 0x0  tid 215 (surfaceflinger)
+F/libc ( 418): Fatal signal 11 (SIGSEGV), code 1, fault addr 0x34 tid 526 (android.anim)  pid 418 (system_server)
+F/libc ( 652): Fatal signal 6 (SIGABRT), code -6 in tid 895 (RenderThread) pid 652 (ndroid.systemui)
+F/libc (1218): Fatal signal 6 (SIGABRT), code -6 in tid 6407 (RenderThread) pid 1218 (fdroid)
+```
+
+- `/proc/last_kmsg` 为空；`/cache/kmsg.log` 在崩溃前后只有
+  `Power/GPU_DVFS` 和 `pvr_sync` 的 permissive avc，没有 kernel panic、
+  没有 `ion_import_dma_buf` / `another exporter` 错误；
+- 说明这次**不是** bug #23 的内核 panic，而是 PowerVR/GPU 用户态栈
+  崩溃（所有 GL 客户端同时失去 context），SF 先挂，system_server /
+  SystemUI / F-Droid 随后被带走；
+- 触发场景：Minecraft + F-Droid + Gallery + 反复 Recents / 截图 /
+  force-stop 的压测，内存和 GPU 压力都很大；
+- `crash_dump` 在这个 port 上拿不到 native 栈：
+  `failed to attach to thread ...: Operation not permitted` /
+  `failed to wait for signal ...: Success`，tombstone 只有几行。
+
+顺带观察到 ION 用量：压测时 `ion_mm_heap` 总量到过 ~643MB，
+其中大量是 SurfaceFlinger 导入的窗口/截图 buffer；`screencap`
+一次会临时增加一个 4,096,000 字节的 buffer（之后会被回收）。
+
+已做：
+- 内核日志 ring 从 4MB/2MB 扩到 **32MB/16MB**（`7036977`），
+  避免崩溃窗口被 GPU_DVFS 日志冲掉；
+- 设备上另起了 `logcat -b all -r 8192 -n 8`（64MB）持久化日志。
+
+结论：bug #23 的内核 panic 已修好（这次没有 kernel panic）；
+剩下的 GPU 用户态崩溃需要在**正常使用**下复现并抓 32MB kmsg +
+持久 logcat，或者继续给 PVR/HWC 加日志。压测触发的这次不能代表
+日常使用。
+
+
 
 
 
