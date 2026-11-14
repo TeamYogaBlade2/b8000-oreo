@@ -1,7 +1,7 @@
 #!/bin/sh
 # B8000 adb 截图
 #
-# 这台设备的 adbd 只支持 pty，`adb exec-out screencap -p > x.png`
+# 这台设备的 adbd shell 走 pty，`adb exec-out screencap -p > x.png`
 # 会把二进制流按 tty 规则改写，得到的 PNG 是坏的（file 显示 data）。
 # 正确做法：在设备上落盘，再 adb pull。
 #

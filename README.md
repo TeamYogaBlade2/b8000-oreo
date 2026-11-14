@@ -42,7 +42,9 @@ lunch aosp_b8000-userdebug
 m systemimage -j8 WITH_DEXPREOPT=false
 ```
 
-本机 VirtualBox USB 直通下大文件传输不稳，用 **adb over WiFi**：
+**设备侧 adb 正常**（`adb shell` / `adb pull` 可用）；受 VirtualBox USB 直通
+限制的是 **主机 → 设备** 的 `adb push`，本次不修。传文件用 **adb over WiFi**
+（或 microSD 中转）：
 
 ```sh
 adb tcpip 5555
@@ -61,7 +63,7 @@ sync
 scripts/screencap.sh /tmp/b8000.png <adb-serial>
 ```
 
-这台设备的 adbd 只支持 pty，`adb exec-out screencap -p > x.png`
+这台设备的 adbd shell 走 pty，`adb exec-out screencap -p > x.png`
 会把 PNG 二进制流改写坏；必须先在设备上落盘再 `adb pull`。
 
 ## 仓库说明

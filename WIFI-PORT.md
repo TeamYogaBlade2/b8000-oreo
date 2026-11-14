@@ -652,8 +652,8 @@ m systemimage -j8 WITH_DEXPREOPT=false
 /system/etc/init/b8000-wifi.rc   -> service b8000_wifi / b8000_wpa + seclabel
 ```
 
-刷机（本机 fastboot/adb push 受 VirtualBox USB 直通影响，会中途掉线；
-改用 **adb over WiFi**）：
+刷机（**设备侧 adb 正常**；受 VirtualBox USB 直通限制的是 **主机 → 设备**
+的 `adb push`，本次不修。改用 **adb over WiFi**）：
 
 ```sh
 adb tcpip 5555
