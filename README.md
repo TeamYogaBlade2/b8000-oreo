@@ -16,7 +16,7 @@
 | APKPure 导致 system_server abort | ✅ 软件位图取 GraphicBuffer 不再 fatal |
 | 低内存回收（LMK） | ✅ 改用内核 LMK，minfree/adj 生效 |
 | 竖屏 app 旋转 / 窄条 letterbox | ✅ 固定横屏 + 全屏窗口 |
-| 意外重启 / 关机 | ✅ 内核 PVR ION panic 已修；WSEGL get trampoline 已禁用（GPU 用户态崩溃） |
+| 意外重启 / 关机 | ✅ 内核 PVR ION panic 已修；WSEGL get trampoline 已禁用；电源键 3 分钟强制重启（Qwdt）已定位并在内核配置中关闭 |
 | 极端压测下 Watchdog | ⚠ 内存/IO thrash，正常使用未复现 |
 | 外置 microSD | ✅ vold 挂载 + 读写（含 superfloppy 卡） |
 | USB OTG U 盘 | 🚧 待验证 |
@@ -36,6 +36,7 @@ WiFi 最终 `system.img`：md5 `dc6446af92376c28942c239849ef3d3f`。
 | `STATUS-PVR-8.1.md` | PVR/显示栈成果固化 |
 | `SUCCESS-WINDOW-PATH.md` | PVR 窗口路径长文 |
 | `AUDIO-PORT.md` | 音频最终方案：ALSA 驱动 + tiny HAL + legacy policy（含 4.4 实验回顾） |
+| `POWERKEY-HANG.md` | 充电/按电源键后 Qwdt 复位：AEE 电源键假死检测误触发与修复 |
 | `GPU-PORTING.md` / `GPU-REVERSING.md` | GPU 移植与逆向（在 `../`） |
 | `ARCH-CURRENT.md` | 当前显示架构 |
 | `PORTING-MATRIX.md` | 功能矩阵 |
