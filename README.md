@@ -21,7 +21,7 @@
 | 外置 microSD | ✅ vold 挂载 + 读写（含 superfloppy 卡） |
 | USB OTG U 盘 | 🚧 待验证 |
 | 背光 / USB / adb | ✅ |
-| 音频（播放） | ✅ 内核 ALSA 驱动 + tiny HAL，48k stereo；AudioFlinger/`tinyplay` 均已试听正常 |
+| 音频 / 媒体播放 | ✅ 内核 ALSA 驱动 + tiny HAL；`tinyplay`、AudioFlinger、MediaPlayer（铃声/音乐）均已试听正常 |
 | 蓝牙 / GPS / FM | 未做 |
 
 WiFi 最终 `system.img`：md5 `dc6446af92376c28942c239849ef3d3f`。
