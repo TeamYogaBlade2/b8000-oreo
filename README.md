@@ -21,7 +21,7 @@
 | 外置 microSD | ✅ vold 挂载 + 读写（含 superfloppy 卡） |
 | USB OTG U 盘 | 🚧 待验证 |
 | 背光 / USB / adb | ✅ |
-| 音频 | ⚠ 无可用 MTK HAL；4.4 HAL 实验能加载但 open() 0x20 崩溃，默认禁用 |
+| 音频（播放） | ✅ 内核 ALSA 驱动 + tiny HAL，48k stereo；AudioFlinger/`tinyplay` 均已试听正常 |
 | 蓝牙 / GPS / FM | 未做 |
 
 WiFi 最终 `system.img`：md5 `dc6446af92376c28942c239849ef3d3f`。
@@ -35,7 +35,7 @@ WiFi 最终 `system.img`：md5 `dc6446af92376c28942c239849ef3d3f`。
 | `WIFI-PORT.md` | WiFi 完整排查过程 + 本次回归/修复记录 |
 | `STATUS-PVR-8.1.md` | PVR/显示栈成果固化 |
 | `SUCCESS-WINDOW-PATH.md` | PVR 窗口路径长文 |
-| `AUDIO-PORT.md` | MTK 4.4 audio HAL 实验、0x20 崩溃与恢复方式 |
+| `AUDIO-PORT.md` | 音频最终方案：ALSA 驱动 + tiny HAL + legacy policy（含 4.4 实验回顾） |
 | `GPU-PORTING.md` / `GPU-REVERSING.md` | GPU 移植与逆向（在 `../`） |
 | `ARCH-CURRENT.md` | 当前显示架构 |
 | `PORTING-MATRIX.md` | 功能矩阵 |

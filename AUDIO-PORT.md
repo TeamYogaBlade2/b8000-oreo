@@ -1,222 +1,291 @@
-# B8000 音频移植记录（2026-11-14）
+# B8000 音频移植记录
 
-当前状态：**没有音频**，系统稳定；MTK 4.4 audio HAL 的移植是实验性的，
-默认不编进镜像（`B8000_ENABLE_MTK_AUDIO=false`）。
+设备：Lenovo YOGA Tablet 10 B8000-F（MT8389/MT6589，blade10，Android 8.1）
 
----
+最后更新：2026-11-15
 
-## 1. 现状
+## 0. 现状
 
-内核侧：
+- **播放可用**：48 kHz / S16_LE / stereo，走内核 ALSA 驱动 + 一个很小的
+  legacy HAL；`tinyplay` 直写 ALSA 和 AudioFlinger（`b8000-audiotrack`）
+  两种路径都已在设备上试听正常。
+- **不做录音**、不做耳机/ACCDET、不做蓝牙/FM。HAL 的
+  `open_input_stream()` 直接返回 `-ENOSYS`，policy 里也没有输入设备。
+- 只支持 **48 kHz**。AudioFlinger 会把 44.1k 等音源重采样到 48k；
+  policy（`/system/etc/audio_policy.conf`）里 primary output 也写死 48000。
 
-- `CONFIG_MTK_SOUND=y`，驱动在
-  `mediatek/platform/mt6589/kernel/drivers/sound/`（`AudDrv_*`）；
-- 注册的是私有 misc 设备 **`/dev/eac`**（`misc_register`，name="eac"），
-  走 MTK AFE ioctl，**不是 ALSA/ASoC**（`CONFIG_SND_SOC is not set`），
-  所以 tinyalsa/通用 HAL 用不上；
-- `/proc/asound/cards` 为空是正常的。
+## 1. 路线选择：为什么不用原厂 4.4 HAL
 
-用户态：
+原厂 4.4 的 `libaudio.primary.default.so`（AudioMTKHardware）通过
+`/dev/eac` 和 MTK AudDrv 通信。我们做过完整的兼容层：
 
-- 8.1 的 `android.hardware.audio@2.0-service` / `-impl` 在跑；
-- 原来的 `audio.primary.default.so` 是 AOSP 的 5KB stub
-  （`Default audio HW HAL`），不会出声；
-- 系统里原本连 `audio_policy_configuration.xml` 都没有。
+- wrapper `audio.primary.mt6589.so` + 25 个 4.4-only 符号的 stub；
+- `patchelf --add-needed` 给真实 HAL 补依赖；
+- 构造函数里 `android_set_application_target_sdk_version(22)`，让 8.1
+  linker 接受 4.4 blob 的 text relocation。
 
-原厂 4.4 系统（`~/source/lenovo_b6000-8000_kernel_source/target_bin/system.img`，
-sparse，`simg2img` 转 raw 后可用 `debugfs` 查看）里：
+结果：HAL 和 11 个依赖都能 dlopen，但 HAL 的 `open()` 在 `0x20` 处
+SIGSEGV（疑似 NVRAM 校准数据/`nvram_daemon` 缺失，或 `IATVCtrlService`
+stub 返回 null），`audio-hal` 与 `audioserver` 互崩，最终触发
+system_server watchdog 重启。
 
-```
-/lib/libaudio.primary.default.so      536936  <- 真正的 MTK HAL (AudioMTKHardware)
-/lib/hw/audio.primary.default.so        5348  <- AOSP stub，不是 MTK HAL
-/lib/libblisrc.so                       83172
-/lib/libnvram.so                        42076
-/lib/libcustom_nvram.so                 39040
-/lib/libmtk_drvb.so                     11980
-/lib/libspeech_enh_lib.so              197864
-/lib/libspeexresampler.so               18948
-/lib/libaudiocustparam.so               44436
-/lib/libaudiosetting.so                  5060
-/lib/libbessound_mtk.so                 79080
-/lib/libaudiocompensationfilter.so      40384
-/etc/audio_policy.conf                   3244  <- 4.4 legacy policy（8.1 不用）
+这条实验路线仍保留在源码里（`audio/wrapper.c`、`audio/compat.cpp`、
+`audio/prebuilt/`），但默认关闭：
+
+```sh
+B8000_ENABLE_MTK_AUDIO=false        # 默认
+B8000_ENABLE_MTK_AUDIO=true m systemimage   # 排查时再打开
 ```
 
-这些 4.4 blob 已经放进 `device/lenovo/b8000/audio/prebuilt/`。
+模块名已改成 `audio.primary.mt6589_44`，把
+`audio.primary.mt6589` / `audio.primary.mt6589.so` 让给现在的 ALSA HAL。
 
----
+现在的方案来自 Linux 移植
+[kz-creator/lenovo-b8000h-linux](https://github.com/kz-creator/lenovo-b8000h-linux)：
+`docs/sound-mt6589.md` + `linux-port/drivers/mt6589-audio/mt6589_audio.c`。
+它绕开 MTK HAL/NVRAM/ATV，直接操作 AFE/PMIC/功放。
 
-## 2. 实验方案（route 1：blob + 兼容层）
+## 2. 内核驱动
 
-目标：让 8.1 的 `audio@2.0-impl` 通过 `hw_get_module()` 加载 4.4 MTK HAL。
+源码：`mediatek/platform/mt6589/kernel/drivers/sound/b8000_alsa.c`
+（3.4.67 vendor 内核，built-in）
 
-### 2.1 wrapper
+`mediatek/platform/mt6589/kernel/drivers/sound/Makefile`：
 
-`device/lenovo/b8000/audio/wrapper.c`，编译成
-`/vendor/lib/hw/audio.primary.mt6589.so`（`ro.hardware=mt6589`，loader
-会先找这个 variant，再找 `audio.primary.default.so`）。
+```make
+obj-$(CONFIG_MTK_SOUND) += b8000_alsa.o
+```
 
-`open()` 时：
+（`CONFIG_MTK_SOUND=y`，因为要复用它的 `AudDrv_Clk_On()` /
+`AudDrv_ANA_Clk_On()`，它们负责 CKM 里的 AFE gate 和 PMIC CLKSQ。）
 
-1. `dlopen("/vendor/lib/libb8000_audio_compat.so", RTLD_GLOBAL)`；
-2. 依次 dlopen 11 个 MTK 依赖（`/vendor/lib/` 平铺，不能放子目录，
-   vendor 命名空间不允许绝对路径 `/vendor/lib/b8000-audio/...`）；
-3. dlopen 真实 HAL `/vendor/lib/libaudio.primary.default.so`；
-4. 把 `open()` 转发给真实 HAL 的 `HMI`。
+### 2.1 硬件路径
 
-### 2.2 text relocation
+| 项目 | 值 |
+|---|---|
+| AFE 物理基址 | `0x12070000` |
+| INFRA CFG | `0x10001000`，`PDN_SET/CLR/STA` = `0x40/0x44/0x48`，audio = bit5 |
+| 播放 DMA | `AFE_DL1_BASE/CUR/END` = `0x40/0x44/0x48` |
+| 路由 | `AFE_CONN1[21]`（I05→O03）、`AFE_CONN2[6]`（I06→O04） |
+| 48 kHz 编码 | `AFE_DAC_CON1[3:0] = 10`（vendor 表 `u4SamplingRateConvert`） |
+| DAC 使能 | `AFE_DAC_CON0` bit0（AFE_ON）+ bit1（DL1_ON） |
+| PMIC 访问 | `pwrap_read()/pwrap_write()`，寄存器与 vendor `AudDrv_Ana.h` 相同（`0x4000` 数字段、`0x0700` 模拟段） |
+| 功放 | GPIO73（`GPIO_SPEAKER_EN_PIN`，SN2145B），拉高后延时 40 ms |
+| 模拟序列 | 从原厂 4.4 HAL 的 48 kHz 播放路径还原，见 `b8k_analog_on()` |
 
-`libmtk_drvb.so`、`libblisrc.so`、`libspeech_enh_lib.so`、
-`libbessound_mtk.so` 都带 `DF_TEXTREL`。8.1 的 32-bit linker 只在
-进程 targetSdk < M（23）时才允许 text relocation。wrapper 里加了：
+### 2.2 ALSA 实现要点
 
-```c
-extern void android_set_application_target_sdk_version(unsigned int);
-__attribute__((constructor)) static void b8000_lower_target_sdk(void) {
-    android_set_application_target_sdk_version(22);
+- **coherent DMA 缓冲**：`SNDRV_DMA_TYPE_DEV` + `&pdev->dev`
+  （`coherent_dma_mask = DMA_BIT_MASK(32)`）。
+  AFE 直接按物理地址读 DRAM，不 snoop CPU cache；用
+  `SNDRV_DMA_TYPE_CONTINUOUS`（`__get_free_pages`，可缓存）会听到
+  严重爆音/破音 —— 这是移植过程中踩到的第一个坑。
+- **会睡眠的操作放在 `hw_params()`/`hw_free()`**：
+  `pwrap_write`、40 ms 功放预热、1 ms 模拟上电间隔都在这里；
+  这两个回调 ALSA 在进程上下文调用。
+- **`trigger` 只做原子操作**：START/RESUME 只写 `AFE_DAC_CON0`
+  使能位并启动 hrtimer；STOP/SUSPEND 只清使能位。
+  在 `trigger` 里 `msleep()` 会触发 `scheduling while atomic`。
+- **period 推进**：2 ms hrtimer 轮询 `AFE_DL1_CUR`，按 period 序号
+  变化调用 `snd_pcm_period_elapsed()`。缓冲区 16 KiB（4096 帧，
+  period 1024 帧 × 4）。
+- mixer：`Speaker Playback Volume` 0..7（`ZCD_CON2` 的
+  `hp_gain_table`，默认 7 = 0x0000，满模拟增益）。
+
+## 3. 用户态：tiny HAL + policy
+
+### 3.1 HAL
+
+源码：`device/lenovo/b8000/audio/hal_alsa.c`
+（make 模块 `audio.primary.mt6589`，安装到
+`/vendor/lib/hw/audio.primary.mt6589.so`）
+
+- 只实现 `audio_hw_device` 的输出路径，用 `libtinyalsa`
+  （`pcm_open(0, 0, PCM_OUT | PCM_MONOTONIC)` +
+  `pcm_write`）；
+- PCM 配置：48 kHz、2 ch、S16_LE、period 1024 帧 × 4；
+- 第一次 `write()` 才打开 PCM，`standby` 关闭；
+- `open_input_stream()` 返回 `-ENOSYS`。
+
+### 3.2 policy
+
+**这个分支没有开 `USE_XML_AUDIO_POLICY_CONF`**（见
+`frameworks/av/services/audiopolicy/managerdefault/AudioPolicyManager.cpp`
+的 `#ifdef`），AudioPolicyManager 走 4.4 式的
+`/system/etc/audio_policy.conf` 解析器，XML 配置根本不会被读取。
+所以 `device/lenovo/b8000/audio/audio_policy.conf` 是 legacy 格式：
+
+```
+global_configuration {
+  attached_output_devices AUDIO_DEVICE_OUT_SPEAKER
+  default_output_device AUDIO_DEVICE_OUT_SPEAKER
+}
+audio_hw_modules {
+  primary {
+    outputs {
+      primary {
+        sampling_rates 48000
+        channel_masks AUDIO_CHANNEL_OUT_STEREO
+        formats AUDIO_FORMAT_PCM_16_BIT
+        devices AUDIO_DEVICE_OUT_SPEAKER
+        flags AUDIO_OUTPUT_FLAG_PRIMARY
+      }
+    }
+  }
 }
 ```
 
-### 2.3 25 个 4.4-only 符号
-
-用 8.1 的 libmedia/libutils/libbinder/libaudioclient/libaudioutils/libc/
-libstdc++ 等 + 搬过来的 MTK 库做差集，真实 HAL 只剩 25 个缺失符号：
+加载成功后 logcat 会打印：
 
 ```
-VectorImpl::reservedVectorImpl1..8
-SortedVectorImpl::reservedSortedVectorImpl1..8
-AudioSystem::startVoiceUnlockDL / stopVoiceUnlockDL / ...
-IATVCtrlService::asInterface
+APM::ConfigParsingUtils: loadAudioPolicyConfig() loaded /system/etc/audio_policy.conf
 ```
 
-`audio/compat.cpp` 给它们打了空实现（`device/lenovo/b8000/audio/compat.cpp`），
-编译成 `/vendor/lib/libb8000_audio_compat.so`。
+`dumpsys media.audio_policy` 里 primary output 的 sampling rates 应为
+48000，且只有 SPEAKER。
 
-另外用 `patchelf` 给真实 HAL 加了一个 DT_NEEDED，保证 compat 在它的
-local group 里可见：
+### 3.3 开关
+
+`device/lenovo/b8000/device.mk`：
 
 ```sh
-patchelf --add-needed libb8000_audio_compat.so \
-    device/lenovo/b8000/audio/prebuilt/libaudio.primary.default.so
+B8000_ENABLE_ALSA_AUDIO ?= true
 ```
 
-（prebuilt 里保存的就是打过这个 NEEDED 的版本，
-md5 `6a805e2590220a652ac28374580c626c`。）
+打开后会安装：
 
-### 2.4 audio policy
+- `audio.primary.mt6589` → `/vendor/lib/hw/audio.primary.mt6589.so`
+- `b8000-audiotrack` → `/vendor/bin/b8000-audiotrack`（测试用）
+- `audio_policy.conf` → `/system/etc/audio_policy.conf`
 
-8.1 用 XML。复制 AOSP 的 legacy 2.0 primary 配置：
+和 4.4 实验一样，两者都占用
+`/vendor/lib/hw/audio.primary.mt6589.so`，不能同时打开。
 
-```
-frameworks/av/services/audiopolicy/config/audio_policy_configuration_generic.xml
-    -> /system/etc/audio_policy_configuration.xml
-primary_audio_policy_configuration.xml
-r_submix_audio_policy_configuration.xml
-audio_policy_volumes.xml
-default_volume_tables.xml
-```
+## 4. 构建、打包、刷机
 
-`primary` 模块：Speaker + Built-In Mic，44.1kHz stereo，与 4.4 HAL 匹配。
-
----
-
-## 3. 结果：HAL 能加载，但 open() 崩溃
-
-所有依赖和真实 HAL 都 dlopen 成功：
-
-```
-b8000-audio: compat /vendor/lib/libb8000_audio_compat.so: ok
-b8000-audio: /vendor/lib/libmtk_drvb.so: ok
-... 11 个依赖全部 ok
-```
-
-但 HAL 的 `open()` 之后：
-
-```
-F/libc (8981): Fatal signal 11 (SIGSEGV), code 1, fault addr 0x20
-  tid 8999 (HwBinder:8981_1), pid 8981 (audio@2.0-servi)
-F/libc (8984): Fatal signal 6 (SIGABRT) ... audioserver
-```
-
-`audio-hal-2-0` 和 `audioserver` 每 60 秒互崩一次，最后：
-
-```
-W/Watchdog(427): *** WATCHDOG KILLING SYSTEM PROCESS:
-    Blocked in handler on main thread (main)
-```
-
-system_server 被杀 → zygote 重启 → 开机动画循环。
-
-### 3.1 已确认的中间结论
-
-- loader、text relocation、25 个符号、vendor 命名空间都已经解决；
-- 崩溃发生在真实 HAL 的 `open()` 里，fault addr 0x20 = 空对象 + 0x20；
-- 在崩溃前还能看到：
-
-```
-AudioYusuParam: Get nvram restore ready retry cc=20
-AudioYusuParam: checkNvramReady fail
-```
-
-`libaudiocustparam.so` 导出了 `android::checkNvramReady()`，它等
-`nvram_init=Ready`（4.4 的 init.rc 里有 `on property:nvram_init=Ready`）。
-8.1 没有 `nvram_daemon`，也没有 `/data/nvram` 的校准数据。
-
-### 3.2 两个可疑点
-
-1. **NVRAM**：需要补 `/system/bin/nvram_daemon`、`/data/nvram`
-   （APCFG/APRDCL 校准文件）和 `nvram_init=Ready`；否则 HAL 的音频参数
-   全是空的；
-2. **ATV stub**：`IATVCtrlService::asInterface` 返回 null，HAL 某条初始化
-   路径可能直接解引用（0x20 很像 `this + 0x20`）。
-
----
-
-## 4. 当前恢复方式
-
-设备上把实验文件改名禁用：
-
-```
-/system/vendor/lib/hw/audio.primary.mt6589.so  -> .disabled
-/system/etc/audio_policy_configuration.xml      -> .disabled
-...
-```
-
-然后 `reboot`。系统回到“没有音频”的稳定状态。
-
-源码里默认也不启用：
+### 4.1 内核
 
 ```sh
-# 默认 false，不会编进镜像
-m systemimage
-
-# 排查音频时再打开
-B8000_ENABLE_MTK_AUDIO=true m systemimage
+cd ~/source/android_kernel_lenovo_b8000-new
+source ./mbldenv.sh
+./mk -t -o=TARGET_BUILD_VARIANT=user blade10 r k
+# zImage:
+# out/target/product/blade10/obj/KERNEL_OBJ/arch/arm/boot/zImage
 ```
 
-手动推送/回滚的脚本和文件在 `/tmp/opencode/audio-stage`、
-`/tmp/opencode/install-audio*.sh`（临时目录，重启会丢）。
+> MTK 的 `r k` 每次会重新合并 config，触发一次较大的增量重建，
+> 单改一个文件也要等十几分钟，属正常。
 
----
+打 boot.img（必须用 MTK 头，`RAMDISK_NAME=ROOTFS`）：
 
-## 5. 下一步
+```sh
+cd ~/source/lenovo_b6000-8000_kernel_source/twrp
+RAMDISK_NAME=ROOTFS ./make-mtk-image.sh \
+  <上面的 zImage> \
+  ~/source/android-go/out/target/product/b8000/ramdisk.img \
+  out/boot-b8000-alsaN.img
+```
 
-1. **gdbserver attach 到 `audio-hal-2-0`**，复现 0x20 时抓 native 栈，
-   确认是 NVRAM 参数空指针还是 ATV stub 空指针；
-2. 如果是 NVRAM：从 4.4 的 `userdata.img`（root 权限可读）或设备
-   NVRAM 分区恢复 `/data/nvram`，并跑 `nvram_daemon`；
-3. 如果是 ATV：把 `IATVCtrlService::asInterface` 的 stub 换成一个
-   非空假对象（需要知道 vtable 布局，可能要反汇编 HAL）；
-4. 每次实验前先备份 `/vendor/lib/hw/audio.primary.mt6589.so`，
-   保留 `.disabled` 回滚路径。
+刷 boot：`dd if=boot.img of=/dev/block/mmcblk0 bs=512 seek=68608`
+（`0x2180000 / 512`，不要加 `conv=notrunc`，toybox dd 不支持）。
 
-## 6. 相关文件
+### 4.2 system.img
+
+```sh
+cd ~/source/android-go
+source env.sh && source build/envsetup.sh && lunch aosp_b8000-userdebug
+m systemimage -j8 WITH_DEXPREOPT=false
+```
+
+刷写（TWRP 或 rootcmd 均可）：
+
+```sh
+dd if=/data/local/tmp/system.img of=/dev/block/mmcblk0p5
+```
+
+⚠ **不要把刷机脚本留在 `/data/local/tmp/rootcmd.sh`**：
+`b8000_rootcmd` 服务每次开机都会把 rootcmd.sh 完整执行一遍
+（`last` 变量重启后为空）。如果脚本里有 `dd` + `reboot`，就会变成
+"开机 → 重刷 system → 自动重启" 的假 bootloop。刷完把 rootcmd.sh
+清空或删掉。
+
+本次冷启动验证用的镜像：
+
+- boot.img md5 `248a827515219348c3cddde9711d3646`（内核 `zImage-alsa2`）
+- system.img md5 `ae010e48072efd28d2b81d57a1200b9f`
+
+### 4.3 手工验证（不刷 system.img 时）
+
+把 HAL / policy / 测试工具推到 `/data/local/tmp`，用 rootcmd 拷进
+`/system`，然后：
+
+```sh
+stop audio-hal-2-0; start audio-hal-2-0
+stop audioserver;   start audioserver
+```
+
+## 5. 验证记录（2026-11-15）
+
+内核：`zImage-alsa2`，boot.img md5 `248a827515219348c3cddde9711d3646`
 
 ```
-device/lenovo/b8000/device.mk                 B8000_ENABLE_MTK_AUDIO 开关
-device/lenovo/b8000/Android.bp                wrapper/compat 模块
-device/lenovo/b8000/audio/wrapper.c           hw module wrapper
-device/lenovo/b8000/audio/compat.cpp          25 个符号 stub
-device/lenovo/b8000/audio/prebuilt/           4.4 MTK HAL + 依赖
-rev-work/AUDIO-PORT.md                        本文
+/proc/asound/cards:
+ 0 [B8000]: mt6589-audio - Lenovo B8000
+              MT6589 AFE + MT6320 + SN2145B
+
+/dev/snd: controlC0, pcmC0D0p, timer
+```
+
+- `tinyplay /data/local/tmp/sine440_a1500.wav`
+  → `Playing sample: 2 ch, 48000 hz, 16 bit`，扬声器正常出声；
+  `AFE_DL1_CUR` 推进速率 48000 帧/秒，`/proc/asound/.../status`
+  无 xrun。
+- `b8000-audiotrack 6`（AudioTrack → AudioFlinger → HAL → ALSA）
+  → `b8000_alsa_hal: pcm opened: 48000 Hz, 2 ch, 1024 x 4 frames`，
+  扬声器正常出声。
+- HAL 加载日志：
+
+```
+vndksupport: Loading /vendor/lib/hw/audio.primary.mt6589.so ...
+b8000_alsa_hal: b8000 ALSA audio HAL opened
+b8000_alsa_hal: open_output_stream: devices=0x2 flags=0x2 rate=48000 fmt=0x1
+AudioFlinger: Using module 10 as the primary audio interface
+```
+
+## 6. 已知限制 / 后续
+
+1. 只有 48 kHz / stereo / S16_LE 播放；44.1k 及多声道由
+   AudioFlinger 软件重采样/下混。
+2. 没有录音（MT6320 ADC 路径未做）。
+3. 没有耳机检测（ACCDET）、没有 BT/FM 音频路由。
+4. 模拟增益默认拉满（mixer 7）；Android 音量由软件 mixer 控制。
+   如果觉得底噪/破音，可把 `Speaker Playback Volume` 调到 0..6。
+5. 挂起/恢复没有专门处理：休眠时若 PCM 还在跑，AFE 寄存器状态
+   依赖 vendor clock 驱动；目前验证的是屏幕点亮播放。
+6. `USE_XML_AUDIO_POLICY_CONF` 没开，所以不要删
+   `/system/etc/audio_policy.conf`。
+
+## 7. 回滚
+
+- 不想用 ALSA 音频：`B8000_ENABLE_ALSA_AUDIO=false` 重新编 system.img，
+  或直接在设备上把
+  `/system/vendor/lib/hw/audio.primary.mt6589.so` 改名并重启
+  （没有 HAL 时 AudioPolicyManager 会 `setDefault()`，系统仍能启动，
+  只是没有声音）。
+- 4.4 实验路线：见 §1，记得同时把 `audio.primary.mt6589_44` 改回
+  `audio.primary.mt6589`。
+
+## 8. 相关文件
+
+```
+mediatek/platform/mt6589/kernel/drivers/sound/b8000_alsa.c   内核 ALSA 驱动
+mediatek/platform/mt6589/kernel/drivers/sound/Makefile
+device/lenovo/b8000/audio/hal_alsa.c                          tiny HAL
+device/lenovo/b8000/audio/Android.mk                          HAL/测试工具模块
+device/lenovo/b8000/audio/audiotrack_test.cpp                 AudioFlinger 测试
+device/lenovo/b8000/audio/audio_policy.conf                   legacy 音频策略
+device/lenovo/b8000/audio/wrapper.c                           4.4 HAL 实验（默认关闭）
+device/lenovo/b8000/audio/compat.cpp                          4.4 符号 stub
+device/lenovo/b8000/audio/prebuilt/                           4.4 MTK HAL + 依赖
+rev-work/AUDIO-PORT.md                                        本文
 ```
