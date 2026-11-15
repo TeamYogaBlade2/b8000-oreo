@@ -20,6 +20,7 @@
 | 极端压测下 Watchdog | ⚠ 内存/IO thrash，正常使用未复现 |
 | 外置 microSD | ✅ vold 挂载 + 读写（含 superfloppy 卡） |
 | USB OTG U 盘 | 🚧 待验证 |
+| 关机充电（KPOC） | ✅ 源码已修（`mt_power_off` 用 kpoc reset + 内核导出 `androidboot.mode=charger`），待上机验证 |
 | 背光 / USB / adb | ✅ |
 | 音频 / 媒体播放 | ✅ 内核 ALSA 驱动 + tiny HAL；`tinyplay`、AudioFlinger、MediaPlayer（铃声/音乐）均已试听正常 |
 | 蓝牙 / GPS / FM | 未做 |
@@ -37,6 +38,7 @@ WiFi 最终 `system.img`：md5 `dc6446af92376c28942c239849ef3d3f`。
 | `SUCCESS-WINDOW-PATH.md` | PVR 窗口路径长文 |
 | `AUDIO-PORT.md` | 音频最终方案：ALSA 驱动 + tiny HAL + legacy policy（含 4.4 实验回顾） |
 | `POWERKEY-HANG.md` | 充电/按电源键后 Qwdt 复位：AEE 电源键假死检测误触发与修复 |
+| `CHARGER-KPOC.md` | 关机充电（KPOC）：关机后插充电器却启动 Android 的两个断点与修复 |
 | `GPU-PORTING.md` / `GPU-REVERSING.md` | GPU 移植与逆向（在 `../`） |
 | `ARCH-CURRENT.md` | 当前显示架构 |
 | `PORTING-MATRIX.md` | 功能矩阵 |
