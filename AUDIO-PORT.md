@@ -15,6 +15,8 @@
   policy（`/system/etc/audio_policy.conf`）里 primary output 也写死 48000。
 - **MediaPlayer 播放（铃声/音乐）也可用**：需要额外修好 media 栈，
   见 §6。
+- **录音和耳机（audio jack）已实现（离线）**：48 kHz mono 录音、ACCDET
+  耳机检测、SN2145B 静音切换，见 §7。还没有在设备上验证。
 
 ## 1. 路线选择：为什么不用原厂 4.4 HAL
 
@@ -102,12 +104,13 @@ obj-$(CONFIG_MTK_SOUND) += b8000_alsa.o
 （make 模块 `audio.primary.mt6589`，安装到
 `/vendor/lib/hw/audio.primary.mt6589.so`）
 
-- 只实现 `audio_hw_device` 的输出路径，用 `libtinyalsa`
-  （`pcm_open(0, 0, PCM_OUT | PCM_MONOTONIC)` +
-  `pcm_write`）；
-- PCM 配置：48 kHz、2 ch、S16_LE、period 1024 帧 × 4；
-- 第一次 `write()` 才打开 PCM，`standby` 关闭；
-- `open_input_stream()` 返回 `-ENOSYS`。
+- 输出：`pcm_open(0, 0, PCM_OUT | PCM_MONOTONIC)` + `pcm_write`，
+  48 kHz / 2 ch / S16_LE / period 1024 帧 × 4；
+- 输入：`pcm_open(0, 0, PCM_IN | PCM_MONOTONIC)` + `pcm_read`，
+  48 kHz / 1 ch / S16_LE（detached policy 也声明 48 kHz mono）；
+- 都是第一次 `write()`/`read()` 才打开 PCM，`standby` 关闭；
+- 一个 500 ms 轮询线程读 `/sys/class/switch/h2w/state`，切换
+  `Speaker Amp Switch` 和 `Capture Source`（见 §7.2）。
 
 ### 3.2 policy
 
@@ -119,8 +122,9 @@ obj-$(CONFIG_MTK_SOUND) += b8000_alsa.o
 
 ```
 global_configuration {
-  attached_output_devices AUDIO_DEVICE_OUT_SPEAKER
+  attached_output_devices AUDIO_DEVICE_OUT_SPEAKER|AUDIO_DEVICE_OUT_WIRED_HEADSET|AUDIO_DEVICE_OUT_WIRED_HEADPHONE
   default_output_device AUDIO_DEVICE_OUT_SPEAKER
+  attached_input_devices AUDIO_DEVICE_IN_BUILTIN_MIC|AUDIO_DEVICE_IN_WIRED_HEADSET
 }
 audio_hw_modules {
   primary {
@@ -129,8 +133,16 @@ audio_hw_modules {
         sampling_rates 48000
         channel_masks AUDIO_CHANNEL_OUT_STEREO
         formats AUDIO_FORMAT_PCM_16_BIT
-        devices AUDIO_DEVICE_OUT_SPEAKER
+        devices AUDIO_DEVICE_OUT_SPEAKER|AUDIO_DEVICE_OUT_WIRED_HEADSET|AUDIO_DEVICE_OUT_WIRED_HEADPHONE
         flags AUDIO_OUTPUT_FLAG_PRIMARY
+      }
+    }
+    inputs {
+      primary {
+        sampling_rates 48000
+        channel_masks AUDIO_CHANNEL_IN_MONO
+        formats AUDIO_FORMAT_PCM_16_BIT
+        devices AUDIO_DEVICE_IN_BUILTIN_MIC|AUDIO_DEVICE_IN_WIRED_HEADSET
       }
     }
   }
@@ -355,12 +367,82 @@ hrtimer_cancel -> hrtimer_callback_running -> lock_hrtimer_base
 `HRTIMER_NORESTART` 自己停下；真正的取消放在 `hw_free()` / `close()`
 （进程上下文、不持 stream 锁）。
 
-## 7. 已知限制 / 后续
+## 7. 录音与耳机（audio jack）
 
-1. 只有 48 kHz / stereo / S16_LE 播放；44.1k 及多声道由
-   AudioFlinger 软件重采样/下混。
-2. 没有录音（MT6320 ADC 路径未做）。
-3. 没有耳机检测（ACCDET）、没有 BT/FM 音频路由。
+> 2026-11-16：这一节是**离线实现**：源码、内核和 system.img 都已编好，
+> 但还没有在设备上试过。
+
+### 7.1 录音（capture）
+
+内核驱动（`b8000_alsa.c`）在同一个 PCM 上增加了 capture substream
+（`/dev/snd/pcmC0D0c`），48 kHz、S16_LE、1 或 2 声道，16 KiB coherent
+buffer，2 ms hrtimer 轮询 `AFE_VUL_CUR`。
+
+寄存器路径（来自 MT6589 ASoC `mt_soc_pcm_capture.c` + 原厂 4.4 HAL）：
+
+- AFE 上行：`AFE_VUL_BASE/END/CUR`（0x80/0x88/0x8c），`AFE_DAC_CON0`
+  bit3 = VUL_ON，`AFE_DAC_CON1[19:16] = 10`（48 kHz），bit27 = mono；
+- 连接：**I03→O09、I04→O10**，即 `AFE_CONN3` bit0 / bit3
+  （MT6589 ASoC 连接表；同一张表里 I05→O03 / I06→O04 正是播放路径）；
+- PMIC 数字上行（0x4000 段）：`TOP_CKPDN_CLR`、`0x400e = 0x1e`
+  （UL freq code，48k）、`0x4000 = 0x7f`、`0x4010 = 0x0201`、
+  `0x4020 = 0x004f`，随后按原厂 HAL 的方式 toggling `0x400e/0x4010`
+  复位 UL SRC；
+- PMIC 模拟 ADC（0x700 段，原厂 `AudioMachineDevice::AnalogOpen`
+  DEVICE_IN_ADC1/2）：
+  `0x718=0x000c`、`0x714=0x0d92`、`0x71a=0x9000`；
+  `0x71c[4:2]/[7:5]` 选择 MIC 源（1=MIC1、2=MIC2），`0x71c[1:0]=3`；
+  `0x71e=0x0093`（内置 MIC）或 `0x00b7`（耳机 MIC）；
+  `0x72c=0x0180`、`0x736=(gain<<4)|gain`（默认 0x33 = 18 dB）。
+
+mixer 控制：
+
+- `Capture Source`：`Builtin`（ADC1/MIC1）或 `Headset`（ADC2/MIC2）；
+- `Capture Volume`：0..7，写入 `AUDPREAMPGAIN_CON0`，默认 3（18 dB）。
+
+用户态 HAL 用 tinyalsa 打开 `PCM_IN`，`AudioRecord` 可直接录音；
+`b8000-audiorecord <out.wav> [秒]` 是测试工具（走 AudioFlinger）。
+
+### 7.2 耳机（audio jack）
+
+MTK ACCDET 驱动导出 `/sys/class/switch/h2w/state`：
+
+| 值 | 含义 |
+|---|---|
+| 0 | 无设备 |
+| 1 | 带麦克风耳机（4 段） |
+| 2 | 耳机（3 段） |
+
+HAL 里有一个 500 ms 轮询线程：
+
+- 插入耳机（1/2）→ `Speaker Amp Switch = 0`，关闭 SN2145B，HP 缓冲直接
+  驱动耳机；
+- 拔出 → `Speaker Amp Switch = 1`，恢复扬声器；
+- 插入带麦耳机（1）→ `Capture Source = Headset`（ADC2/MIC2），否则
+  `Builtin`。
+
+注意：目前**没有**调用 `AudioSystem::setDeviceConnectionState()`，
+所以 framework/UI 仍然认为声音走 Speaker，音量曲线不变；实际听感路由
+由 HAL 完成。后续要图标/音量曲线正确，再加这步。
+
+### 7.3 待设备验证的点
+
+1. 录音的 PMIC 数字上行序列是从原厂 HAL 反汇编还原的；AFE 侧的
+   ADDA/NEWIF 寄存器没有单独配置（原厂 HAL 也没有直接写它们，可能在
+   默认值下可用）。
+2. 耳机麦克风假定在 ADC2/MIC2；板上实际接线未确认。录不到音时先试
+   `Capture Source` 的另一个值。
+3. 没有 framework 耳机通知；`AUDIO_DEVICE_IN_WIRED_HEADSET` 只在
+   policy 里声明，实际由 HAL mixer 决定。
+4. 录音与播放可以同时打开（AFE_ON 引用计数），但混合路径没有实测。
+
+## 8. 已知限制 / 后续
+
+1. 只有 48 kHz / S16_LE；播放固定 stereo，录音 mono/立体声；
+   44.1k 及多声道由 AudioFlinger 软件重采样/下混。
+2. 录音和耳机路由是离线实现，还没在设备上验证（见 §7.3）。
+3. 耳机检测没有通知 framework（UI 图标/音量曲线仍是 Speaker）；
+   没有 BT/FM 音频路由。
 4. 模拟增益默认拉满（mixer 7）；Android 音量由软件 mixer 控制。
    如果觉得底噪/破音，可把 `Speaker Playback Volume` 调到 0..6。
 5. 挂起/恢复没有专门处理：休眠时若 PCM 还在跑，AFE 寄存器状态
@@ -368,7 +450,7 @@ hrtimer_cancel -> hrtimer_callback_running -> lock_hrtimer_base
 6. `USE_XML_AUDIO_POLICY_CONF` 没开，所以不要删
    `/system/etc/audio_policy.conf`。
 
-## 8. 回滚
+## 9. 回滚
 
 - 不想用 ALSA 音频：`B8000_ENABLE_ALSA_AUDIO=false` 重新编 system.img，
   或直接在设备上把
@@ -378,7 +460,7 @@ hrtimer_cancel -> hrtimer_callback_running -> lock_hrtimer_base
 - 4.4 实验路线：见 §1，记得同时把 `audio.primary.mt6589_44` 改回
   `audio.primary.mt6589`。
 
-## 9. 相关文件
+## 10. 相关文件
 
 ```
 mediatek/platform/mt6589/kernel/drivers/sound/b8000_alsa.c   内核 ALSA 驱动
@@ -390,6 +472,7 @@ device/lenovo/b8000/audio/audio_policy.conf                   legacy 音频策�
 device/lenovo/b8000/audio/media_codecs.xml                    解码器列表（铃声/音乐）
 device/lenovo/b8000/audio/codeclist_test.cpp                  MediaCodecList 检查工具
 device/lenovo/b8000/audio/mediaplay_test.cpp                  MediaPlayer 播放工具
+device/lenovo/b8000/audio/audiorecord_test.cpp                AudioRecord 录音工具
 device/lenovo/b8000/rootdir/b8000-media.rc                    启动 extractor/codec 服务
 frameworks/av/services/minijail/minijail.cpp                  3.4 内核跳过 seccomp 沙箱
 device/lenovo/b8000/audio/wrapper.c                           4.4 HAL 实验（默认关闭）
