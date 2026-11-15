@@ -13,6 +13,8 @@
   `open_input_stream()` 直接返回 `-ENOSYS`，policy 里也没有输入设备。
 - 只支持 **48 kHz**。AudioFlinger 会把 44.1k 等音源重采样到 48k；
   policy（`/system/etc/audio_policy.conf`）里 primary output 也写死 48000。
+- **MediaPlayer 播放（铃声/音乐）也可用**：需要额外修好 media 栈，
+  见 §6。
 
 ## 1. 路线选择：为什么不用原厂 4.4 HAL
 
@@ -197,11 +199,17 @@ source env.sh && source build/envsetup.sh && lunch aosp_b8000-userdebug
 m systemimage -j8 WITH_DEXPREOPT=false
 ```
 
-刷写（TWRP 或 rootcmd 均可）：
+刷写：
 
 ```sh
 dd if=/data/local/tmp/system.img of=/dev/block/mmcblk0p5
 ```
+
+⚠ **绝不能在 Android 运行时写 `/dev/block/mmcblk0p5`**（2026-11-15 踩过）：
+在线覆盖整个 system 分区会破坏正在使用的 `/system`，`/system/bin/sh`、
+libc++ 立刻加载失败，adbd/rootcmd 全部挂掉，只能进 TWRP 重刷。
+system.img 一律在 **TWRP** 里刷；boot 分区可以从 Android 里写，但同样
+建议在 TWRP 里做。刷完记得把 `/data/local/tmp/rootcmd.sh` 删掉。
 
 ⚠ **不要把刷机脚本留在 `/data/local/tmp/rootcmd.sh`**：
 `b8000_rootcmd` 服务每次开机都会把 rootcmd.sh 完整执行一遍
@@ -252,7 +260,102 @@ b8000_alsa_hal: open_output_stream: devices=0x2 flags=0x2 rate=48000 fmt=0x1
 AudioFlinger: Using module 10 as the primary audio interface
 ```
 
-## 6. 已知限制 / 后续
+第二轮（媒体/铃声，同一套 ALSA 驱动）：
+
+- boot.img `16a75d8c9a24fd20c2bfd7973ef077f2`（`zImage-alsa3`，
+  含 §6.1 的 trigger 死锁修复）
+- system.img `1a51b62afebf4fc763be9f672b57da52`（含 media 栈修复）
+- `b8000-codeclist`：24 个 codec，包含 `OMX.google.vorbis.decoder`
+- `b8000-mediaplay /system/media/audio/ringtones/ANDROMEDA.ogg`
+  能正常出声
+- 设置里连续点多个铃声/通知音，`mediaextractor` / `media.codec`
+  保持 running，不再出现 ANR 或 Qwdt 复位
+
+## 6. 媒体播放（铃声 / 音乐）
+
+音频 HAL 通了以后，设置里的铃声仍然没声音。原因不在音频，而在 media
+栈：AOSP 8.1 的 `mediaextractor` / `mediacodec` 两个服务在这棵树里是
+`disabled`，没有任何东西启动它们：
+
+```
+E/MediaPlayerService: extractor service not available
+E/MediaPlayerNative: Unable to create media player
+```
+
+选铃声时 `RingtonePickerActivity` 反复重试，最后 ANR（"Media Storage
+isn't responding"）。另外还有两个坑：
+
+1. **seccomp**：这两个服务的 `.rc` 会调用 `SetUpMinijail()`，但 3.4
+   vendor 内核没有 `SECCOMP_MODE_FILTER`，`prctl(PR_SET_SECCOMP)` 返回
+   EINVAL，libminijail 直接 abort：
+
+   ```
+   libminijail: prctl(seccomp_filter) failed: Invalid argument
+   F/libc: Fatal signal 6 ... mediaextractor
+   ```
+
+   修法：`frameworks/av/services/minijail/minijail.cpp` 的
+   `SetUpMinijail()` 在 3.4 内核上打一条警告并跳过沙箱。平台和 vendor
+   两个变体（`libavservices_minijail.so` /
+   `libavservices_minijail_vendor.so`）都要重新编，后者是
+   `android.hardware.media.omx@1.0-service` 真正链接的那个。
+
+2. **没有 media_codecs.xml**：`OMXStore` / `OmxInfoBuilder` 靠
+   `/etc/media_codecs.xml`（`/etc` → `/system/etc`）枚举解码器。镜像里
+   没有这个文件，`MediaCodecList` 就是 0 个 codec，`ACodec` 分配节点
+   返回 `-2`：
+
+   ```
+   E/ACodec: Unable to instantiate a decoder for type 'audio/vorbis' with err 0xfffffffe
+   ```
+
+   修法：新增 `audio/media_codecs.xml`，Include `media_codecs_google_audio.xml`
+   和 `media_codecs_google_video_le.xml`，三个文件都拷到 `/system/etc`。
+
+还需要：
+
+- `persist.media.treble_omx=false`（`device/lenovo/b8000/system.prop`）：
+  device manifest 里没有 `android.hardware.media.omx`，HIDL 客户端会报
+  "Cannot find entry ... in either framework or device manifest"，改走
+  legacy 的 `media.codec` binder 服务。
+- `rootdir/b8000-media.rc`：`on post-fs-data` 里
+  `start mediaextractor` / `start mediacodec`。必须在 `on boot` 的
+  `class_start main` 之前起来，否则 mediaserver 启动时拿到的 codec list
+  是空的，而且会被缓存。
+
+验证：
+
+```
+$ b8000-codeclist
+24 codec(s)
+  OMX.google.aac.decoder ...
+  OMX.google.vorbis.decoder   decoder
+  ...
+$ b8000-mediaplay /system/media/audio/ringtones/ANDROMEDA.ogg 5
+playing ... done            # 扬声器出声
+```
+
+### 6.1 频繁 start/stop 触发内核看门狗（Qwdt）复位
+
+铃声预览是"点一下开、再点一下关"。这个场景曾直接把整机卡死，重启后
+`/proc/last_kmsg` 显示是 MTK 平台看门狗（`Qwdt`）复位，CPU2 的栈：
+
+```
+hrtimer_cancel -> hrtimer_callback_running -> lock_hrtimer_base
+              -> b8k_pcm_trigger
+```
+
+根因：`trigger(STOP)` 由 ALSA 在持有 PCM stream 自旋锁（关中断）时调用，
+而 `b8k_timer` 回调里的 `snd_pcm_period_elapsed()` 要拿同一把锁。
+在 trigger 里 `hrtimer_cancel()` 会等回调结束，回调又在等我们手里的锁
+→ 自锁死，中断关闭，WDT 复位。
+
+修法（`b8000_alsa.c`）：trigger 里只把 `running = false` 并关掉 DAC，
+不再 `hrtimer_cancel()`；回调看到 `running` 为假会返回
+`HRTIMER_NORESTART` 自己停下；真正的取消放在 `hw_free()` / `close()`
+（进程上下文、不持 stream 锁）。
+
+## 7. 已知限制 / 后续
 
 1. 只有 48 kHz / stereo / S16_LE 播放；44.1k 及多声道由
    AudioFlinger 软件重采样/下混。
@@ -265,7 +368,7 @@ AudioFlinger: Using module 10 as the primary audio interface
 6. `USE_XML_AUDIO_POLICY_CONF` 没开，所以不要删
    `/system/etc/audio_policy.conf`。
 
-## 7. 回滚
+## 8. 回滚
 
 - 不想用 ALSA 音频：`B8000_ENABLE_ALSA_AUDIO=false` 重新编 system.img，
   或直接在设备上把
@@ -275,7 +378,7 @@ AudioFlinger: Using module 10 as the primary audio interface
 - 4.4 实验路线：见 §1，记得同时把 `audio.primary.mt6589_44` 改回
   `audio.primary.mt6589`。
 
-## 8. 相关文件
+## 9. 相关文件
 
 ```
 mediatek/platform/mt6589/kernel/drivers/sound/b8000_alsa.c   内核 ALSA 驱动
@@ -284,6 +387,11 @@ device/lenovo/b8000/audio/hal_alsa.c                          tiny HAL
 device/lenovo/b8000/audio/Android.mk                          HAL/测试工具模块
 device/lenovo/b8000/audio/audiotrack_test.cpp                 AudioFlinger 测试
 device/lenovo/b8000/audio/audio_policy.conf                   legacy 音频策略
+device/lenovo/b8000/audio/media_codecs.xml                    解码器列表（铃声/音乐）
+device/lenovo/b8000/audio/codeclist_test.cpp                  MediaCodecList 检查工具
+device/lenovo/b8000/audio/mediaplay_test.cpp                  MediaPlayer 播放工具
+device/lenovo/b8000/rootdir/b8000-media.rc                    启动 extractor/codec 服务
+frameworks/av/services/minijail/minijail.cpp                  3.4 内核跳过 seccomp 沙箱
 device/lenovo/b8000/audio/wrapper.c                           4.4 HAL 实验（默认关闭）
 device/lenovo/b8000/audio/compat.cpp                          4.4 符号 stub
 device/lenovo/b8000/audio/prebuilt/                           4.4 MTK HAL + 依赖
