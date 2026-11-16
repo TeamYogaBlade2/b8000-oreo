@@ -6,17 +6,16 @@
 
 ## 0. 现状
 
-- **播放可用**：48 kHz / S16_LE / stereo，走内核 ALSA 驱动 + 一个很小的
-  legacy HAL；`tinyplay` 直写 ALSA 和 AudioFlinger（`b8000-audiotrack`）
-  两种路径都已在设备上试听正常。
-- **不做录音**、不做耳机/ACCDET、不做蓝牙/FM。HAL 的
-  `open_input_stream()` 直接返回 `-ENOSYS`，policy 里也没有输入设备。
-- 只支持 **48 kHz**。AudioFlinger 会把 44.1k 等音源重采样到 48k；
-  policy（`/system/etc/audio_policy.conf`）里 primary output 也写死 48000。
-- **MediaPlayer 播放（铃声/音乐）也可用**：需要额外修好 media 栈，
-  见 §6。
-- **录音和耳机（audio jack）已实现（离线）**：48 kHz mono 录音、ACCDET
-  耳机检测、SN2145B 静音切换，见 §7。还没有在设备上验证。
+- **播放可用**：**44.1 kHz** / S16_LE / stereo（与原厂 primary output 一致），
+  走内核 ALSA 驱动 + 一个很小的 legacy HAL；`tinyplay` 直写 ALSA 和
+  AudioFlinger（`b8000-audiotrack`）两种路径都已试听正常。
+- **最大音量破音已修复（2026-11-17）**：根因是 `AFE_I2S_CON1` 的 I2S
+  格式/采样率位与 PMIC 不一致，见 §12。
+- **录音可用**：48 kHz mono，`b8000-audiorecord`（shell uid 需要 `su 0`），
+  见 §7 / §11。
+- **耳机 / ACCDET 可用**：3 段耳机、SN2145B 静音切换，见 §7 / §11。
+- **MediaPlayer 播放（铃声/音乐）也可用**：需要额外修好 media 栈，见 §6。
+- 不支持蓝牙 / FM。
 
 ## 1. 路线选择：为什么不用原厂 4.4 HAL
 
@@ -588,3 +587,71 @@ boot-b8000-capfix.img  4,724,736 B  md5 c857a9fa44885c2fe240b7d0a35a8aba
   内核 3.4.67 #15 Tue Nov 17 00:13:25 CST 2026
 system.img            1,073,741,824 B  md5 1c9cbda3ade7308c4a8a57619434cc8b
 ```
+
+## 12. 最大音量破音：根因与修复（2026-11-17）
+
+### 12.1 现象
+
+- 0.9 FS / 0.5 FS 的 1 kHz 正弦，**扬声器和耳机都破**；-14 dBFS 干净。
+- 把 `Speaker Playback Volume` 降到 0（ZCD_CON2 从 0x0606 到 0x0d0d）
+  也不能消除 —— 说明削波发生在模拟 PA **之前**。
+
+### 12.2 根因：`AFE_I2S_CON1` 少了 I2S 格式位
+
+原厂 4.4.2 HAL（`blobs/dump44/libaudio.primary.default.so`，671,632 B，
+md5 `8d49dc02cd3db743eeb6294547c65ee3`）的
+`AudioMTKStreamOut::SetI2SOutDACAttribute()` →
+`AudioDigitalControl::SetI2SDacOut()`（blob 0x55610）：
+
+```
+value = (rate<<8) | (INV_LRCK<<5) | (I2S_FMT=1 <<3) | (WLEN_16=0 <<1) | (LR_SWAP<<31)
+rate  = SampleRateTransform(44100) = 9
+      = 0x0908；SetI2SDacEnable(true) 再置 bit0 -> 0x0909
+```
+
+我们的驱动原来是：
+
+```c
+afe_update(a, AFE_I2S_CON1, (10 << 8) | 1, 0xf01);   /* rate=10(48k)，bit3 没写 */
+```
+
+mask `0xf01` 不包含 bit3，I2S 格式位保持复位值（EIAJ/左对齐），而 PMIC
+按 I2S 收 → 帧内错 1 个 bit clock ≈ **+6 dB**：
+
+- 0.9 FS（-0.9 dBFS）→ +5 dB 以上，严重削波；
+- 0.5 FS（-6 dBFS）→ 约 0 dBFS，临界削波；
+- -14 dBFS → -8 dBFS，听起来干净。
+
+因为削波在 PMIC DAC 入口，ZCD_CON2 的模拟增益怎么降都没用。
+
+### 12.3 修复
+
+`mediatek/platform/mt6589/kernel/drivers/sound/b8000_alsa.c`：
+
+```c
+afe_update(a, AFE_DAC_CON1, 9, 0xf);                 /* DL1 44.1 kHz */
+afe_update(a, AFE_I2S_CON1, (9 << 8) | 0x09, 0xf0f); /* 44.1k + I2S + 16bit + EN */
+```
+
+驱动每次 DAC on 会打一行回读：
+
+```
+b8k: I2S_CON1=0x909 DAC_CON1=0x9 ZCD_CON2=0x707 ZCD_CON5=0x707
+```
+
+### 12.4 验证（内核 #23）
+
+- 耳机 0.9 FS：干净；0.5 FS：干净
+- 扬声器 0.9 FS：干净；0.5 FS：干净
+- 镜像：`boot-b8000-i2s.img` 4,724,736 B，
+  md5 `64c085194dcbad4a22c117f61732035e`，
+  内核 `3.4.67 #23 Tue Nov 17 03:41:36 CST 2026`
+
+### 12.5 备注
+
+- `ZCD_CON5`（AUDINTGAIN1/2）回读会随路径变化（扬声器 0x0607、
+  耳机 0x0707，开机初值 0x0D0F），不是本次破音的根因。
+- 原厂 4.4.2 还有 ACF（BesLoudness）和杜比 DS1；本次先把“不削波”
+  修好。`/dolby/ds1-default.xml` 与 4.2.2 的 `ds1_default.xml` 逐字节
+  相同（music profile `dvle=0`，没有固定 pregain），是否要照原厂补
+  EQ/DRC 另开一节。
