@@ -37,8 +37,10 @@ WiFi 最终 `system.img`：md5 `dc6446af92376c28942c239849ef3d3f`。
 | `STATUS-PVR-8.1.md` | PVR/显示栈成果固化 |
 | `SUCCESS-WINDOW-PATH.md` | PVR 窗口路径长文 |
 | `AUDIO-PORT.md` | 音频最终方案：ALSA 驱动 + tiny HAL + legacy policy（含 4.4 实验回顾） |
+| `FIRMWARE.md` | **原厂固件索引：4.2.2 工厂包 / 4.4.2 eMMC dump（all1）的偏移、提取记录、md5** |
 | `POWERKEY-HANG.md` | 充电/按电源键后 Qwdt 复位：AEE 电源键假死检测误触发与修复 |
 | `CHARGER-KPOC.md` | 关机充电（KPOC）：关机后插充电器却启动 Android 的两个断点与修复 |
+| `FLASH-RULES.md` | **刷机硬性规则：禁止在 Android 运行时写 p5；大文件只用 MTP** |
 | `GPU-PORTING.md` / `GPU-REVERSING.md` | GPU 移植与逆向（在 `../`） |
 | `ARCH-CURRENT.md` | 当前显示架构 |
 | `PORTING-MATRIX.md` | 功能矩阵 |
@@ -54,20 +56,29 @@ lunch aosp_b8000-userdebug
 m systemimage -j8 WITH_DEXPREOPT=false
 ```
 
-**设备侧 adb 正常**（`adb shell` / `adb pull` 可用）；受 VirtualBox USB 直通
-限制的是 **主机 → 设备** 的 `adb push`，本次不修。传文件用 **adb over WiFi**
-（或 microSD 中转）：
+**设备侧 adb 正常**（`adb shell` / `adb pull` 可用）。大文件传输**只用 MTP**
+（VirtualBox 下 USB `adb push` 约 5 秒会断，microSD 中转也出现过损坏）：
 
 ```sh
-adb tcpip 5555
-adb connect <device-ip>:5555
-adb -s <device-ip>:5555 push system.img /data/local/tmp/system.img
-# rootcmd 通道里：
-dd if=/data/local/tmp/system.img of=/dev/block/mmcblk0p5 bs=1048576 count=1024
-sync
+mkdir -p /tmp/opencode/mtp && jmtpfs /tmp/opencode/mtp
+cp system.img "/tmp/opencode/mtp/Internal shared storage/"
+fusermount -u /tmp/opencode/mtp
 ```
 
-详见 `../device/lenovo/b8000/WIFI.md` 与 `../FLASH-GUIDE.md`。
+> ⚠ **绝对禁止在 Android 运行时写 `/dev/block/mmcblk0p5`**（包括 `adb shell`、
+> `su 0`、rootcmd）。system.img 只能在 **TWRP** 里刷，详见
+> `FLASH-RULES.md`。
+
+TWRP 里刷 system：
+
+```sh
+# TWRP Advanced → Terminal（root），或确认 adb shell id 是 uid=0
+dd if=/data/local/tmp/system.img of=/dev/block/mmcblk0p5 bs=1048576 count=1024
+sync
+dd if=/dev/block/mmcblk0p5 bs=1048576 count=1024 2>/dev/null | md5sum
+```
+
+详见 `FLASH-RULES.md` 与 `../device/lenovo/b8000/WIFI.md`、`../FLASH-GUIDE.md`。
 
 ## 截图
 

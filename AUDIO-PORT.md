@@ -20,6 +20,13 @@
 
 ## 1. 路线选择：为什么不用原厂 4.4 HAL
 
+> **2026-11-17 更正**：当时放进 `audio/prebuilt/` 的
+> `libaudio.primary.default.so`（650,197 B，md5 `6a805e25…`）其实是
+> **4.2.2** 的 stock HAL 经 `patchelf` 重排 `.dynsym/.dynstr`，不是 4.4.2。
+> 真正的 4.4.2 HAL 在 eMMC dump `all1` 里：671,632 B，md5
+> `8d49dc02cd3db743eeb6294547c65ee3`。固件位置、提取命令与全部 md5 见
+> `FIRMWARE.md`。
+
 原厂 4.4 的 `libaudio.primary.default.so`（AudioMTKHardware）通过
 `/dev/eac` 和 MTK AudDrv 通信。我们做过完整的兼容层：
 
@@ -211,13 +218,15 @@ source env.sh && source build/envsetup.sh && lunch aosp_b8000-userdebug
 m systemimage -j8 WITH_DEXPREOPT=false
 ```
 
-刷写：
+刷写（**只在 TWRP 里**，见 `FLASH-RULES.md`）：
 
 ```sh
-dd if=/data/local/tmp/system.img of=/dev/block/mmcblk0p5
+dd if=/data/local/tmp/system.img of=/dev/block/mmcblk0p5 bs=1048576 count=1024
+sync
 ```
 
-⚠ **绝不能在 Android 运行时写 `/dev/block/mmcblk0p5`**（2026-11-15 踩过）：
+⚠ **绝不能在 Android 运行时写 `/dev/block/mmcblk0p5`**（2026-11-15 踩过，
+2026-11-16 定为硬规则）：
 在线覆盖整个 system 分区会破坏正在使用的 `/system`，`/system/bin/sh`、
 libc++ 立刻加载失败，adbd/rootcmd 全部挂掉，只能进 TWRP 重刷。
 system.img 一律在 **TWRP** 里刷；boot 分区可以从 Android 里写，但同样
@@ -477,6 +486,105 @@ device/lenovo/b8000/rootdir/b8000-media.rc                    启动 extractor/c
 frameworks/av/services/minijail/minijail.cpp                  3.4 内核跳过 seccomp 沙箱
 device/lenovo/b8000/audio/wrapper.c                           4.4 HAL 实验（默认关闭）
 device/lenovo/b8000/audio/compat.cpp                          4.4 符号 stub
-device/lenovo/b8000/audio/prebuilt/                           4.4 MTK HAL + 依赖
+device/lenovo/b8000/audio/prebuilt/                           4.2.2 MTK HAL + 依赖（不是 4.4.2，见 FIRMWARE.md）
 rev-work/AUDIO-PORT.md                                        本文
+```
+
+## 11. 设备验证：录音与耳机（2026-11-16/17）
+
+新 system 镜像（含输入 HAL + policy + `b8000-audiorecord`）已在 TWRP
+写入 p5：
+
+```
+system.img  md5 1c9cbda3ade7308c4a8a57619434cc8b
+HAL         md5 8c862f675188739397775dcb8c046f6c  (open_input_stream)
+policy      md5 5e33326368302313989db3c501ca10f1
+```
+
+### 11.1 录音：全零的根因是 AFE I2S ADC 没使能
+
+现象：`b8000-audiorecord` 能打开输入流（`capture pcm opened:
+48000 Hz, 1 ch`），但 WAV 数据全是 0（peak=0）。
+
+根因：原厂 4.4 HAL 在采集前会：
+
+```c
+AudioDigitalControl::SetI2SAdcIn(...);      // AFE_I2S_CON2 配置
+AudioDigitalControl::SetI2SAdcEnable(true); // AFE_I2S_CON2 bit0
+```
+
+我们的 `b8000_alsa.c` 只配了 PMIC ADC 和 VUL，没有使能 `AFE_I2S_CON2`
+（0x0038），PMIC ADC 的数据根本进不了 AFE，VUL DMA 只能读到零。
+
+修复：
+
+```c
+/* 16-bit, I2S format, 48 kHz, enable */
+afe_update(a, AFE_I2S_CON2, 0x08000a09, 0xffffffff);
+```
+
+teardown 时清 bit0：
+
+```c
+afe_update(a, AFE_I2S_CON2, 0, 0x1);
+```
+
+验证（内核 `#15`）：
+
+```
+b8000-audiorecord /data/local/tmp/rec3.wav 5
+peak=7613  rms=171.8   ← 有真实环境声
+```
+
+> `adb shell`（uid 2000）没有 `RECORD_AUDIO`，AudioFlinger 会
+> `openRecord() permission denied`。测试工具必须用 **`su 0`** 运行。
+
+### 11.2 耳机：ACCDET 中断 + 三段耳机兜底
+
+两个问题：
+
+1. `pmic_mt6320.c` 里 PMIC 的 ACCDET 中断被注释：
+   `//upmu_set_rg_int_en_accdet(1);`，插拔只有 EINT 打印，
+   `check_cable_type()` 不执行，`h2w` 永远 0。
+2. `disable_accdet()` 会清 `INT_CON_ACCDET`，重新插入后 PMIC 中断
+   不一定会再次触发。
+3. 三段（无麦克风）耳机在这台机器的 jack 上 AB 读到 `3`（no device），
+   仅靠 ACCDET 仍不会上报。
+
+修复（`accdet.c` + `pmic_mt6320.c`）：
+
+- 开机使能 PMIC ACCDET 中断；
+- EINT 插拔回调里在 `enable_accdet()` 之后显式
+  `queue_work(accdet_work)` 跑一次 `check_cable_type()`；
+- 记录 EINT 的物理插入状态；若 `check_cable_type()` 仍判 `NO_DEVICE`，
+  按 `HEADSET_NO_MIC`（state 2）上报，让 HAL 能切到耳机；
+- `accdet_irq_handler()` 在 workqueue 未创建时直接返回，避免开机早期
+  中断空指针。
+
+验证：
+
+```
+插入三段耳机:
+  /sys/class/switch/h2w/state = 2
+  logcat: b8000_alsa_hal: jack state 2 (headphone)
+  tinymix: Speaker Amp Switch = Off
+  播放 440Hz → 耳机有声（用户确认）
+
+拔出:
+  h2w = 0
+  Speaker Amp Switch = On
+  logcat: jack state 0 (none)
+```
+
+插着耳机录音也正常（peak=7245，rms=221）。
+
+> 四段带麦克风耳机的 `HEADSET_MIC`（state 1）路径未实测；
+> 若 AB 仍读 3，会退回按普通耳机（state 2）处理。
+
+### 11.3 镜像
+
+```
+boot-b8000-capfix.img  4,724,736 B  md5 c857a9fa44885c2fe240b7d0a35a8aba
+  内核 3.4.67 #15 Tue Nov 17 00:13:25 CST 2026
+system.img            1,073,741,824 B  md5 1c9cbda3ade7308c4a8a57619434cc8b
 ```

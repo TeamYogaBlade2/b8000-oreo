@@ -652,17 +652,19 @@ m systemimage -j8 WITH_DEXPREOPT=false
 /system/etc/init/b8000-wifi.rc   -> service b8000_wifi / b8000_wpa + seclabel
 ```
 
-刷机（**设备侧 adb 正常**；受 VirtualBox USB 直通限制的是 **主机 → 设备**
-的 `adb push`，本次不修。改用 **adb over WiFi**）：
+刷机（**大文件只用 MTP**；具体规则见 `FLASH-RULES.md`）：
 
 ```sh
-adb tcpip 5555
-adb connect <device-ip>:5555
-adb -s <device-ip>:5555 push system.img /data/local/tmp/system.img
-# rootcmd（见 b8000-rootcmd.sh）里执行：
+# 1) 主机用 MTP 把 system.img 传到设备（见 FLASH-RULES.md §2）
+# 2) 进 TWRP；system.img 只能在这里写 p5
+#    TWRP Advanced → Terminal（root）：
 dd if=/data/local/tmp/system.img of=/dev/block/mmcblk0p5 bs=1048576 count=1024
 sync
 ```
+
+> ⚠ 禁止在 Android 运行时（`adb shell` / `su` / rootcmd）写
+> `/dev/block/mmcblk0p5`。2026-11-15 在线覆盖 system 导致动态链接器
+> 立即崩溃，只能进 TWRP 重刷。
 
 回读 `md5sum /dev/block/mmcblk0p5` 与镜像一致后重启。
 
