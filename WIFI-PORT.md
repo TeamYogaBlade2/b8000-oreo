@@ -46,7 +46,7 @@
 
 ### 2.2 自己写了个 wmt_loader 替代品
 
-`rev-work/tools/wmtloader.c`（源码同步在 `device/lenovo/b8000/tools/wmtloader.c`，
+`b8000-work/tools/wmtloader.c`（源码同步在 `device/lenovo/b8000/tools/wmtloader.c`，
 编进 `/system/vendor/bin/b8000-wmtloader`）。
 
 正确顺序（少一步都不行）：
@@ -80,9 +80,9 @@ open("/dev/wmtdetect")
 ```sh
 cd ~/source/android_kernel_lenovo_b8000-new
 ./makeMtk -t -o=TARGET_BUILD_VARIANT=user blade10 n k
-python3 ~/source/android-go/rev-work/scripts/pack-boot.py \
+python3 ~/source/android-go/b8000-work/scripts/pack-boot.py \
     out/Download/flash/kernel_blade10.bin <ramdisk.img> /tmp/boot.img
-# 备份在 rev-work/backups/boot-6M-20261109-pre-wifi.img (md5 d9a6ca62…)
+# 备份在 b8000-work/backups/boot-6M-20261109-pre-wifi.img (md5 d9a6ca62…)
 ```
 
 > 注意：boot 分区在 `mmcblk0 + 0x2180000`（**68608 扇区起，12288 扇区 = 6MB**），
@@ -478,7 +478,7 @@ supplicant 时它立刻退出（`init.svc.wpa_supplicant=stopped`，
 ```
 
 - 内核侧扫描状态机能正常闭合：`scnFsmSteps [0]->[1] -> [0]`
-- **4.4 原厂 supplicant 也能跑在 8.1 上**（`rev-work/blobs/wifi44/`），
+- **4.4 原厂 supplicant 也能跑在 8.1 上**（`b8000-work/blobs/wifi44/`），
   需要额外提供 4.4 的 `libssl/libcrypto/libstdc++`（8.1 的 libssl 是 NDK stub，
   缺 `SSL_ctrl` 等内部符号），否则 `CANNOT LINK EXECUTABLE`
 

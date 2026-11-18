@@ -634,7 +634,7 @@ cd ~/source/android_kernel_lenovo_b8000-new
 打包 + 刷入（boot 分区在 mmcblk0 + 0x2180000 = sector 68608）：
 
 ```sh
-python3 rev-work/scripts/pack-boot.py <kernel_blade10.bin> \
+python3 b8000-work/scripts/pack-boot.py <kernel_blade10.bin> \
         out/target/product/b8000/ramdisk.img /tmp/boot-pvrfix.img
 # boot.img 4,722,688 B, md5 ff2dea4aefbced5c16cf3094cccc532c
 adb push /tmp/boot-pvrfix.img /data/local/tmp/

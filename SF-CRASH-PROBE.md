@@ -31,7 +31,7 @@ crash_dump32: failed to attach to thread ...: Operation not permitted
 
 ## 1. 探针是什么
 
-源码：`rev-work/shim/crashpc.c`（v5）
+源码：`b8000-work/shim/crashpc.c`（v5）
 产物：`libcrashpc.so`（32-bit ARM，preload/DT_NEEDED 均可）
 
 行为：

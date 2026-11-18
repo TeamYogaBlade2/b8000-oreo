@@ -128,7 +128,7 @@ md5sum /tmp/opencode/dump44/*.img
 实测读速约 17 MB/s（1 GiB 用了约 62 s）。
 
 > `/tmp` 重启即清空；需要长期保留时按上面命令重新提取即可。
-> 4.4.2 的音频 blob 已另存一份到 `rev-work/blobs/dump44/`（`blobs/` 为 gitignore）。
+> 4.4.2 的音频 blob 已另存一份到 `b8000-work/blobs/dump44/`（`blobs/` 为 gitignore）。
 
 ---
 
@@ -185,7 +185,7 @@ effects:   ... loudness_enhancer (uuid fa415329-2034-4bea-b5dc-5b381c8d1e2c)
 | `etc/audio_policy.conf` | 3,421 | `2fdbcb6c64994a1f9f5a614d60564be4` |
 | `dolby/ds1-default.xml` | 5,223 | `b748c7386da870ecbd0af2bb968f7400` |
 
-已复制到：`rev-work/blobs/dump44/`（gitignore，不入库）。
+已复制到：`b8000-work/blobs/dump44/`（gitignore，不入库）。
 
 `libaudio.primary.default.so` 里仍有完整的 ACF 符号：
 
@@ -290,7 +290,7 @@ debugfs -R "dump -p /lib/libaudio.primary.default.so /tmp/x.so" \
    但 boot 里的 3.4.67 内核与 8.1 的 ramdisk 不配套。
 3. 提取出来的 `/tmp/opencode/dump44/*.img` 重启即失效；本文的 md5 与命令就是
    “提取记录”，需要时按 §3.2 重建。
-4. `rev-work/blobs/` 已被 `.gitignore` 排除；大文件不要入库。
+4. `b8000-work/blobs/` 已被 `.gitignore` 排除；大文件不要入库。
 5. 做音频对照时，先确认用的是 `8d49dc02…`（4.4.2），不是 `b99755ea…`（4.2.2）；
    `device/lenovo/b8000/audio/prebuilt/` 是后者。
 

@@ -4,8 +4,8 @@
 # no flicker, no crashes.
 #
 #   adb root; adb remount
-#   adb push rev-work/blobs/working/* /data/local/tmp/pvrwin/
-#   adb push rev-work/install-pvr-window.sh /data/local/tmp/
+#   adb push b8000-work/blobs/working/* /data/local/tmp/pvrwin/
+#   adb push b8000-work/install-pvr-window.sh /data/local/tmp/
 #   adb shell sh /data/local/tmp/install-pvr-window.sh
 #   adb reboot
 #

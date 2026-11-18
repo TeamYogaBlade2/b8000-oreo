@@ -1,9 +1,9 @@
-# WSEGL 跳表 / IMGegl 契约 —— 实测记录（rev-work）
+# WSEGL 跳表 / IMGegl 契约 —— 实测记录（b8000-work）
 
 > 全部结论来自本地二进制 + 本地 AOSP 源码，未接触设备。
 > 工具：`/home/aa/Downloads/ghidra_12.1.4_PUBLIC/support/analyzeHeadless`（JDK 25），
-> 工程 `rev-work/ghidra1214`，脚本 `rev-work/scripts/*.java`，
-> 原始输出 `rev-work/logs/`。
+> 工程 `b8000-work/ghidra1214`，脚本 `b8000-work/scripts/*.java`，
+> 原始输出 `b8000-work/logs/`。
 
 ## 1. 目标与校验和
 
@@ -146,7 +146,7 @@ WSEGL 实际用的正是 `+0x54`(query) / `+0x58`(perform) / `+0x60`(dequeueBuff
 ```sh
 G=/home/aa/Downloads/ghidra_12.1.4_PUBLIC
 export JAVA_HOME=$G/jdk-25.0.5+8 PATH="$JAVA_HOME/bin:$PATH"
-cd ~/source/android-go/rev-work
+cd ~/source/android-go/b8000-work
 
 # 跳表全量（建函数 + 反编译 + 引用字符串）
 $G/support/analyzeHeadless $PWD/ghidra1214 b8000 -process libpvrANDROID_WSEGL.so \

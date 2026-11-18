@@ -486,7 +486,7 @@ frameworks/av/services/minijail/minijail.cpp                  3.4 内核跳过 s
 device/lenovo/b8000/audio/wrapper.c                           4.4 HAL 实验（默认关闭）
 device/lenovo/b8000/audio/compat.cpp                          4.4 符号 stub
 device/lenovo/b8000/audio/prebuilt/                           4.2.2 MTK HAL + 依赖（不是 4.4.2，见 FIRMWARE.md）
-rev-work/AUDIO-PORT.md                                        本文
+b8000-work/AUDIO-PORT.md                                        本文
 ```
 
 ## 11. 设备验证：录音与耳机（2026-11-16/17）

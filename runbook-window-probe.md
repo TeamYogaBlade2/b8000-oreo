@@ -22,8 +22,8 @@ adb devices                                                       # 设备在线
 
 ```sh
 cd ~/source/android-go
-git apply --check rev-work/patches/0001-libgui-dequeue-probe.patch \
-  && git apply rev-work/patches/0001-libgui-dequeue-probe.patch && echo APPLIED
+git apply --check b8000-work/patches/0001-libgui-dequeue-probe.patch \
+  && git apply b8000-work/patches/0001-libgui-dequeue-probe.patch && echo APPLIED
 ```
 
 ## 2. 编译
