@@ -3,7 +3,7 @@
 设备：Lenovo YOGA Tablet 10 B8000-F（MT8389/MT6589，blade10 主板）
 基线：AOSP 8.1.0_r81 + Android Go
 
-## 当前状态（2026-11-14）
+## 当前状态（2026-11-18）
 
 | 子系统 | 状态 |
 |---|---|
@@ -22,8 +22,12 @@
 | USB OTG U 盘 | 🚧 待验证 |
 | 关机充电（KPOC） | ✅ 源码已修（`mt_power_off` 用 kpoc reset + 内核导出 `androidboot.mode=charger`），待上机验证 |
 | 背光 / USB / adb | ✅ |
-| 音频 / 媒体播放 | ✅ 内核 ALSA 驱动 + tiny HAL；`tinyplay`、AudioFlinger、MediaPlayer（铃声/音乐）均已试听正常 |
-| 蓝牙 / GPS / FM | 未做 |
+| 音频 / 媒体播放 | ✅ 内核 ALSA 驱动 + tiny HAL；`tinyplay`、AudioFlinger、MediaPlayer（铃声/音乐）均已试听正常；蓝牙 A2DP 出声已验证 |
+| 蓝牙 | ✅ AOSP 8.1 栈 + `libbt-vendor`；BT ON、WiFi+BT 共存、A2DP 出声均已上机验证（见 `BLUETOOTH-PORT.md` §9） |
+| GPS / FM | 未做 |
+
+> **Git 规则**：只允许本地 `commit`；**禁止 `git push` / `repo upload` /
+> 任何远端写操作**。需要备份时用本地 branch/tag。
 
 WiFi 最终 `system.img`：md5 `dc6446af92376c28942c239849ef3d3f`。
 
@@ -38,6 +42,9 @@ WiFi 最终 `system.img`：md5 `dc6446af92376c28942c239849ef3d3f`。
 | `SUCCESS-WINDOW-PATH.md` | PVR 窗口路径长文 |
 | `AUDIO-PORT.md` | 音频最终方案：ALSA 驱动 + tiny HAL + legacy policy（含 4.4 实验回顾） |
 | `FIRMWARE.md` | **原厂固件索引：4.2.2 工厂包 / 4.4.2 eMMC dump（all1）的偏移、提取记录、md5** |
+| `SF-CRASH-PROBE.md` | SurfaceFlinger 崩溃探针（libcrashpc）的构建、安装、日志与恢复 |
+| `BLUETOOTH-PORT.md` | MT6628 蓝牙：AOSP 8.1 HAL + `libbt-vendor`(/dev/stpbt, H4) 的移植记录 |
+| `BT-INIT-REVERSE.md` | **原厂 4.4.2 `libbluetooth_mtk.so` 逆向：19 条 HCI VS 初始化命令、NVRAM 结构、事件/超时** |
 | `POWERKEY-HANG.md` | 充电/按电源键后 Qwdt 复位：AEE 电源键假死检测误触发与修复 |
 | `CHARGER-KPOC.md` | 关机充电（KPOC）：关机后插充电器却启动 Android 的两个断点与修复 |
 | `FLASH-RULES.md` | **刷机硬性规则：禁止在 Android 运行时写 p5；大文件只用 MTP** |
