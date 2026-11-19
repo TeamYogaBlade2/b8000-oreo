@@ -3,7 +3,7 @@
 设备：Lenovo YOGA Tablet 10 B8000-F（MT8389/MT6589，blade10 主板）
 基线：AOSP 8.1.0_r81 + Android Go
 
-## 当前状态（2026-11-18）
+## 当前状态（2026-11-19）
 
 | 子系统 | 状态 |
 |---|---|
@@ -24,6 +24,7 @@
 | 背光 / USB / adb | ✅ |
 | 音频 / 媒体播放 | ✅ 内核 ALSA 驱动 + tiny HAL；`tinyplay`、AudioFlinger、MediaPlayer（铃声/音乐）均已试听正常；蓝牙 A2DP 出声已验证 |
 | 蓝牙 | ✅ AOSP 8.1 栈 + `libbt-vendor`；BT ON、WiFi+BT 共存、A2DP 出声均已上机验证（见 `BLUETOOTH-PORT.md` §9） |
+| 传感器（BMA056 加速度） | ✅ 加速度/磁力/光感已上报；⚠ 自动旋转受 PVR/gralloc 限制，当前强制横屏（见 `SENSOR-PORT.md`） |
 | GPS / FM | 未做 |
 
 > **Git 规则**：只允许本地 `commit`；**禁止 `git push` / `repo upload` /
@@ -45,6 +46,7 @@ WiFi 最终 `system.img`：md5 `dc6446af92376c28942c239849ef3d3f`。
 | `SF-CRASH-PROBE.md` | SurfaceFlinger 崩溃探针（libcrashpc）的构建、安装、日志与恢复 |
 | `BLUETOOTH-PORT.md` | MT6628 蓝牙：AOSP 8.1 HAL + `libbt-vendor`(/dev/stpbt, H4) 的移植记录 |
 | `BT-INIT-REVERSE.md` | **原厂 4.4.2 `libbluetooth_mtk.so` 逆向：19 条 HCI VS 初始化命令、NVRAM 结构、事件/超时** |
+| `SENSOR-PORT.md` | BMA056/BMM056/AL3320x 传感器移植、数据 ABI、HIDL wrapper、旋转崩溃分析 |
 | `POWERKEY-HANG.md` | 充电/按电源键后 Qwdt 复位：AEE 电源键假死检测误触发与修复 |
 | `CHARGER-KPOC.md` | 关机充电（KPOC）：关机后插充电器却启动 Android 的两个断点与修复 |
 | `FLASH-RULES.md` | **刷机硬性规则：禁止在 Android 运行时写 p5；大文件只用 MTP** |
