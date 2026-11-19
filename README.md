@@ -15,7 +15,7 @@
 | 内存（1 GB / 无 swap） | ✅ 512 MB zram swap，防 kswapd 卡死 |
 | APKPure 导致 system_server abort | ✅ 软件位图取 GraphicBuffer 不再 fatal |
 | 低内存回收（LMK） | ✅ 改用内核 LMK，minfree/adj 生效 |
-| 竖屏 app 旋转 / 窄条 letterbox | ✅ 固定横屏 + 全屏窗口 |
+| 竖屏 app 旋转 / 自动旋转 | ✅ 按 BMA056 横竖屏切换，强制切换 + 物理旋转均已验证 |
 | 意外重启 / 关机 | ✅ 内核 PVR ION panic 已修；WSEGL get trampoline 已禁用；电源键 3 分钟强制重启（Qwdt）已定位并在内核配置中关闭 |
 | 极端压测下 Watchdog | ⚠ 内存/IO thrash，正常使用未复现 |
 | 外置 microSD | ✅ vold 挂载 + 读写（含 superfloppy 卡） |
@@ -24,7 +24,7 @@
 | 背光 / USB / adb | ✅ |
 | 音频 / 媒体播放 | ✅ 内核 ALSA 驱动 + tiny HAL；`tinyplay`、AudioFlinger、MediaPlayer（铃声/音乐）均已试听正常；蓝牙 A2DP 出声已验证 |
 | 蓝牙 | ✅ AOSP 8.1 栈 + `libbt-vendor`；BT ON、WiFi+BT 共存、A2DP 出声均已上机验证（见 `BLUETOOTH-PORT.md` §9） |
-| 传感器（BMA056 加速度） | ✅ 加速度/磁力/光感已上报；⚠ 自动旋转受 PVR/gralloc 限制，当前强制横屏（见 `SENSOR-PORT.md`） |
+| 传感器（BMA056 加速度） | ✅ 加速度/磁力/光感已上报；自动旋转可用（见 `SENSOR-PORT.md`、`GPU-ROTATION-RE.md` §9） |
 | GPS / FM | 未做 |
 
 > **Git 规则**：只允许本地 `commit`；**禁止 `git push` / `repo upload` /
@@ -47,6 +47,7 @@ WiFi 最终 `system.img`：md5 `dc6446af92376c28942c239849ef3d3f`。
 | `BLUETOOTH-PORT.md` | MT6628 蓝牙：AOSP 8.1 HAL + `libbt-vendor`(/dev/stpbt, H4) 的移植记录 |
 | `BT-INIT-REVERSE.md` | **原厂 4.4.2 `libbluetooth_mtk.so` 逆向：19 条 HCI VS 初始化命令、NVRAM 结构、事件/超时** |
 | `SENSOR-PORT.md` | BMA056/BMM056/AL3320x 传感器移植、数据 ABI、HIDL wrapper、旋转崩溃分析 |
+| `GPU-ROTATION-RE.md` | **自动旋转崩溃离线逆向：WSEGL 记录/9 重试/Delete-Create 握手、hwui fatal 路径、探针与下一步** |
 | `POWERKEY-HANG.md` | 充电/按电源键后 Qwdt 复位：AEE 电源键假死检测误触发与修复 |
 | `CHARGER-KPOC.md` | 关机充电（KPOC）：关机后插充电器却启动 Android 的两个断点与修复 |
 | `FLASH-RULES.md` | **刷机硬性规则：禁止在 Android 运行时写 p5；大文件只用 MTP** |

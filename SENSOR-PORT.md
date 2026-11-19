@@ -9,8 +9,8 @@
 | BMA056 3-axis accelerometer | ✅ 数据上报（`dumpsys sensorservice`） |
 | BMM056 magnetic / orientation | ✅ 出现在 sensor list |
 | AL3320x light | ✅ 出现在 sensor list |
-| 自动旋转 | ⚠ 不支持：转到 800x1280 时 PVR/gralloc RenderThread SIGABRT，SystemUI/Launcher 崩溃重启 |
-| 当前默认 | 强制横屏（`config_forceDefaultOrientation=true`），`accelerometer_rotation=0`；传感器仍可供 app 使用 |
+| 自动旋转 | ✅ 已修：强制横竖屏和物理旋转均已验证（见 `GPU-ROTATION-RE.md` §9） |
+| 当前默认 | `config_forceDefaultOrientation=false`，`accelerometer_rotation=1`，按传感器自动旋转 |
 
 ## 1. 硬件与内核
 
@@ -134,29 +134,58 @@ adb shell cat /proc/bus/input/devices          # hwmdata (event2)
 adb shell getprop sys.boot_completed           # 1
 ```
 
-## 4. 旋转限制（重要）
+## 4. 自动旋转（2026-11-19 已修）
 
-把 `config_forceDefaultOrientation` 改成 `false`、打开 auto-rotate 后：
+打开 `config_forceDefaultOrientation=false` + `accelerometer_rotation=1`
+后，display 会按 BMA056 在 1280x800 / 800x1280 之间切换。
 
-- display 转到 portrait：`mCurrentOrientation=1`，`cur=800x1280`；
-- SystemUI / Launcher 的 **RenderThread** 反复 SIGABRT：
+### 4.1 曾经的崩溃现场（保留供排查）
+
+以前的版本旋转后 SystemUI/Launcher 的 RenderThread 会 SIGABRT：
 
 ```
-F/libc: Fatal signal 6 (SIGABRT), code -6 in tid ... (RenderThread), pid ... (ndroid.systemui)
-F/libc: Fatal signal 6 (SIGABRT), code -6 in tid ... (RenderThread), pid ... (ndroid.launcher)
+F/OpenGLRenderer: Failed to create EGLSurface for window ..., eglErr = EGL_BAD_NATIVE_WINDOW
+F/libc: Fatal signal 6 (SIGABRT), code -6 in tid ... (RenderThread)
 ```
 
-- 状态栏下拉会触发新的 relayout/redraw，同样命中崩溃，表现为桌面崩溃/重启；
-- tombstone 只有 85 字节（`crash_dump` 本身失败），拿不到 native 栈；
-- 日志里能看到 PVR/gralloc：
-  `libpvrANDROID_WSEGL.so`、`gralloc.mt6589.so`、`/dev/pvr_sync`；
-- 回到横屏 + `accelerometer_rotation=0` 后稳定；
-  用 `input swipe 640 0 640 600 300` 模拟状态栏下拉不再崩溃。
+- tombstone 只有 85 字节（`crash_dump` 本身失败），当时拿不到 native 栈；
+- 日志里能看到 PVR/gralloc：`libpvrANDROID_WSEGL.so`、`gralloc.mt6589.so`。
 
-结论：**传感器本身没问题，是 PVR/gralloc/HWC 的 800x1280 旋转渲染路径
-会 abort**。当前保持 `config_forceDefaultOrientation=true`，传感器仍
-可用，但系统 auto-rotate 关闭。要恢复 UI 旋转，需要单独排查图形栈的
-旋转 buffer 路径。
+### 4.2 根因
+
+不是 PVR/gralloc 的旋转渲染路径，而是 `libEGL` 里的 WSEGL hook：
+
+- WSEGL `GetDrawableParameters` 在尺寸/rotation 变化时返回 **9**；
+- 原厂 IMGegl 对 9 的处理是 `Create -> Delete` 握手，Delete 会把驱动
+  记录 `+0x20` 的 flag 清 0；
+- hook 当时自己重试 Get 并直接返回 0，绕过了握手，flag 一直是 1；
+- 旋转时真实 `eglDestroySurface` 看到 flag=1 只清标志、不摘链；
+- 紧接着同一 Surface 的 `eglCreateWindowSurface` 命中
+  「已有记录且 flag==0」→ `CreateWindowDrawable` 返回 3 →
+  `EGL_BAD_NATIVE_WINDOW` → hwui `LOG_ALWAYS_FATAL` → SIGABRT。
+
+### 4.3 修法
+
+`frameworks/native/opengl/libs/EGL/b8000_wsegl_hook.cpp`：
+**删掉手动 9 重试，把 9 原样返回给 IMGegl**，让原厂握手正常执行。
+
+完整逆向、现场日志和验证步骤见
+`GPU-ROTATION-RE.md` §9。
+
+### 4.4 上机验证
+
+- 强制 `user_rotation` 0↔1、`input swipe` 下拉状态栏、打开设置：无 crash；
+- 物理旋转 90° 再转回：`mCurrentOrientation` 跟着 3↔0 变化，
+  `logcat -b crash` 为空，SystemUI/Launcher 不重启；
+- 日志中的正常握手：
+
+```
+GetDrawableParameters -> 9 (pass to IMGegl)
+create-before ... flag=1     (原厂 Create 复用)
+delete-before ... flag=1     (原厂 Delete 清 flag)
+delete-before ... flag=0     (真实销毁：摘链)
+create-before ... found=0    (新建记录，成功)
+```
 
 ## 5. 回滚/备份
 
@@ -171,7 +200,9 @@ F/libc: Fatal signal 6 (SIGABRT), code -6 in tid ... (RenderThread), pid ... (nd
 
 ## 6. 当前设备状态
 
-- `boot=1`，`mCurrentOrientation=0`，`cur=1280x800`
-- `accelerometer_rotation=0`，`user_rotation=0`
+- `boot=1`，`config_forceDefaultOrientation=false`
+- `accelerometer_rotation=1`，`user_rotation=0`
+- 物理旋转时 `mCurrentOrientation` 在 0↔3 之间切换，`cur` 在
+  1280x800 / 800x1280 之间切换
 - `bma056` 在 sensor list；`sensors-hal-1-0` running
-- SystemUI / Launcher 稳定，无 crash buffer 记录
+- SystemUI / Launcher 稳定，crash buffer 为空
