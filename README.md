@@ -3,7 +3,7 @@
 设备：Lenovo YOGA Tablet 10 B8000-F（MT8389/MT6589，blade10 主板）
 基线：AOSP 8.1.0_r81 + Android Go
 
-## 当前状态（2026-11-19）
+## 当前状态（2026-11-21）
 
 | 子系统 | 状态 |
 |---|---|
@@ -23,6 +23,7 @@
 | 关机充电（KPOC） | ✅ 源码已修（`mt_power_off` 用 kpoc reset + 内核导出 `androidboot.mode=charger`），待上机验证 |
 | 背光 / USB / adb | ✅ |
 | 音频 / 媒体播放 | ✅ 内核 ALSA 驱动 + tiny HAL；`tinyplay`、AudioFlinger、MediaPlayer（铃声/音乐）均已试听正常；蓝牙 A2DP 出声已验证 |
+| H.264 硬解（MTK OMX） | ✅ 4.4 `libMtkOmxVdec`/`libvcodecdrv` 全链路；UFO->YV12 de-tile 后 720p 69~80 fps、1080p 34~38 fps，Gallery 显示验证通过；`/dev` 节点由 init service 自动创建（见 `VIDEO-DECODE.md` §12） |
 | 蓝牙 | ✅ AOSP 8.1 栈 + `libbt-vendor`；BT ON、WiFi+BT 共存、A2DP 出声均已上机验证（见 `BLUETOOTH-PORT.md` §9） |
 | 传感器（BMA056 加速度） | ✅ 加速度/磁力/光感已上报；自动旋转可用（见 `SENSOR-PORT.md`、`GPU-ROTATION-RE.md` §9） |
 | GPS / FM | 未做 |
@@ -47,6 +48,8 @@ WiFi 最终 `system.img`：md5 `dc6446af92376c28942c239849ef3d3f`。
 | `BLUETOOTH-PORT.md` | MT6628 蓝牙：AOSP 8.1 HAL + `libbt-vendor`(/dev/stpbt, H4) 的移植记录 |
 | `BT-INIT-REVERSE.md` | **原厂 4.4.2 `libbluetooth_mtk.so` 逆向：19 条 HCI VS 初始化命令、NVRAM 结构、事件/超时** |
 | `SENSOR-PORT.md` | BMA056/BMM056/AL3320x 传感器移植、数据 ABI、HIDL wrapper、旋转崩溃分析 |
+| `VIDEO-DECODE.md` | **H.264 硬解：4.4 OMX/VCODEC 栈、M4U/devmap、fd 克隆、v1 native buffer、buffer 数对齐、UFO de-tile** |
+| `../device/lenovo/b8000/VIDEO.md` | H.264 硬解维护手册：部署 md5、init service、自测、回退、已知限制 |
 | `GPU-ROTATION-RE.md` | **自动旋转崩溃离线逆向：WSEGL 记录/9 重试/Delete-Create 握手、hwui fatal 路径、探针与下一步** |
 | `POWERKEY-HANG.md` | 充电/按电源键后 Qwdt 复位：AEE 电源键假死检测误触发与修复 |
 | `CHARGER-KPOC.md` | 关机充电（KPOC）：关机后插充电器却启动 Android 的两个断点与修复 |

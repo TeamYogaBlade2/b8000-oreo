@@ -46,3 +46,33 @@ fb0：1280x800 / 32bpp RGBA / line_length 5120 / 双缓冲（yres_virtual=1600�
    一旦修好，`glReadPixels` 的 42–76 ms 就可以整段去掉。
 3. 他们已经在改 AOSP 源码（SF 的 `mPrimaryDispSync.init()`、自写 HWC），
    所以「改 libEGL 源码」这条路在工程上是被接受的——而这正是我当前定位到的崩溃点。
+
+---
+
+## 补充：视频解码路径（2026-11-21）
+
+上面是 GPU/显示栈的旧快照；视频解码本轮已经打通，单独补一段：
+
+```
+Gallery / MediaCodec / NuPlayer
+  -> ACodec (libstagefright)
+       - MTK 输出 buffer 数取 max(组件 nBufferCountActual, min+extra)
+       - native window 高度用 nSliceHeight（720->736, 1080->1088）
+       - Surface usage 0x2900 -> 0x2933（SW_READ|SW_WRITE，cached ion）
+       - onOutputBufferDrained(): MTK UFO -> 线性 YV12 de-tile
+  -> media.codec (OMXNodeInstance)
+       - MTK 跳过 useAndroidNativeBuffer2，走 v1
+       - v1 header 的 nAllocLen 对齐到端口 nBufferSize
+  -> libstagefrighthw / libMtkOmxCore / libMtkOmxVdec
+  -> libvcodecdrv / libvcodec_oal / M4U
+  -> /dev/Vcodec, /dev/devmap, /proc/M4U_device
+```
+
+- MTK VDEC 实际输出是 **UFO**：Y = 16x32 tile，chroma = 8x16 tile、
+  U/V 交织；不是标准 YV12。
+- 软件 HWC 走 GPU 合成，所以必须在 ACodec 里 de-tile；4.4 原厂是
+  MTK HWC/OVL 直接扫描 UFO。
+- 性能：720p 69~80 fps，1080p 34~38 fps（`codec -S` 151 帧）。
+
+细节和排错见 `../device/lenovo/b8000/VIDEO.md`、
+`VIDEO-DECODE.md` §10–§12。

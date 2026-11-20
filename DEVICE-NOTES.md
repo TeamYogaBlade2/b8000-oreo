@@ -65,3 +65,30 @@ adb shell 'stop surfaceflinger; LD_PRELOAD=/data/local/tmp/libcrashpc.so \
 ```
 注意：栈已经耗尽时，处理器里那段「按 SP 读栈」的十六进制 dump 会二次 fault，
 所以目前只有第一行有效。要拿到栈内容必须从**有效一侧**（页对齐后向上）读。
+
+## 7. Android 8.1 init 没有 `mknod` 内建命令（2026-11-21）
+
+在 `.rc` 的 `on post-fs-data` 里直接写：
+
+```
+mknod /dev/Vcodec c 160 0
+```
+
+在 8.1 上**不会执行**（init 解析时忽略未知命令），设备节点不会出现。
+正确做法是 oneshot service：
+
+```
+service b8000-devnodes /system/bin/sh -c "mknod /dev/Vcodec c 160 0; chmod 0666 /dev/Vcodec; ..."
+    class core
+    user root
+    group root
+    oneshot
+    seclabel u:r:init:s0
+
+on post-fs-data
+    start b8000-devnodes
+```
+
+本轮因此多花了一次重启：节点缺失时 MTK OMX 的
+`SetParameter(PortDefinition)` 会返回 `BadParameter(-22)`，看起来像
+“configure 失败”，实际是 `/dev/devmap`/`/dev/Vcodec` 不存在。
