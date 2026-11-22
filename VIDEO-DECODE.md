@@ -762,3 +762,146 @@ Gallery `MovieActivity` 播放 720p/1080p 均正常；`onFillBufferDone`
 - 1080p de-tile 后约 34~38 fps，余量不大；UI 同时高负载时可能掉帧。
 - UFO 布局/缓存行为依赖 MTK 4.4 VDEC + MTK gralloc；换内核/gralloc
   需要重新核对。
+
+## 13. 2026-11-22 花屏/色块：原地 de-tile 与 DPB 冲突（已修复）
+
+> 本节修正 §12 的设计缺陷。§12 的 UFO 布局、de-tile 算法、性能记录仍然
+> 有效；被推翻的是「在 Surface buffer 上原地 de-tile」这一步。
+
+### 13.1 现象
+
+| 场景 | 720p | 1080p |
+|---|---|---|
+| Gallery 拖动进度条 / seek 后首帧 | 有彩色块，较轻 | 彩色块更重 |
+| Moonlight 串流 | 花屏（首帧正常） | 花屏（首帧正常） |
+
+### 13.2 根因
+
+4.4 MTK VDEC 把 `useBuffer` 注册的输出 buffer **同时当作参考帧（DPB）**。
+4.4 原厂显示路径（MTK HWC/OVL）只读这块 UFO buffer，从不改写，所以硬件
+设计上没有考虑「解码中途 buffer 内容被改」。
+
+在 `onOutputBufferDrained` 里原地 de-tile = 把参考帧改写成线性 YV12：
+
+- IDR 帧不参考其它帧 → 第一帧正常；
+- 后续 P/B 帧参考到已被改写的 buffer → 彩色宏块；
+- Gallery seek 后到下一个 IDR 之间帧数少，只闪一下；
+- Moonlight 是长 GOP 连续 P 帧，持续花屏。
+
+`fillBuffer()` 里「归还前恢复 UFO」只能覆盖预填充，无法覆盖解码器内部
+其它 DPB slot（诊断日志 `B8000 restore found=0` 已证明），所以不可能靠
+时机补丁修好。
+
+### 13.3 修复：输出端口解耦（ByteBuffer + SoftwareRenderer）
+
+让组件的输出 buffer 永远保持 UFO，显示用另一块 buffer：
+
+1. `ACodec.cpp`
+   - `setupVideoDecoder()` 的 `setSupportedOutputFormat()` 接受 MTK 私有
+     格式 `0x7F000001`。之前 ByteBuffer 模式在这里返回 `-ENODATA(-61)`，
+     所以这条路从未通过。
+   - MTK AVC + Surface 时强制 `usingSwRenderer`：输出端口切
+     `kPortModePresetByteBuffer`，组件用 `OMX_AllocateBuffer` 分配自己的
+     ION buffer，Surface buffer 不再交给组件。
+2. `SoftwareRenderer.cpp/.h`
+   - 新增 `0x7F000001`（UFO）分支：`resetFormatIfChanged()` 按 YV12
+     配置 surface，`render()` 把 UFO de-tile 后**直接写进 lock 到的
+     Surface buffer**。
+   - 组件 buffer 只被读，永不改写 → DPB 安全。
+3. ACodec 里旧的原地 de-tile 代码保留，但 ByteBuffer 模式下
+   `info->mGraphicBuffer == NULL`，不会命中。
+
+### 13.4 UFO 布局精确化（实测 MAD=0）
+
+用 `codec -v`（不带 `-S`，ByteBuffer 输出）dump 组件输出，与
+`OMX.google.h264.decoder` 解出的参考帧逐平面比较：
+
+| 平面 | 布局 | 结果 |
+|---|---|---|
+| Y | 16x32 tile，行优先 | MAD 0.000 |
+| UV | 8x16 tile，**像素级 UV 交织**（u,v,u,v…） | U/V MAD 0.000 |
+
+UV 平面在 `stride * slice` 处，每个 8x16 tile 256 字节。§12.2 写的
+「U/V 交织（U 在前）」有歧义，实际是**每个像素的 u、v 相邻**。
+
+### 13.5 性能（1080p）
+
+`codec -v -S -R`（真正走 render/de-tile）：
+
+| 版本 | 渲染路径 |
+|---|---|
+| 最初 sw-renderer（整帧中转 + 标量） | ~30 fps |
+| 3 趟 + NEON | 32 fps |
+| **最终：直接读 codec buffer + 行序写 + prefetch** | **43.5 fps** |
+
+最终实现要点：
+
+- **不再整帧中转**：de-tile 直接读 codec buffer（映射足够快），省掉
+  3.1MB 读 + 3.1MB 写（约 5.7ms）。
+- 输出按行连续写（Surface 是 uncached，连续写才能被写合并）。
+- 跨 512 字节读用 `__builtin_prefetch` 预取。
+- 色度用 NEON `vld2_u8` 一次解交织 8 个像素。
+
+试过并否决：
+
+- 4 线程并行 de-tile：16.8ms（单线程 13.8ms），访存受限，线程只增加
+  竞争。
+- 按 tile 行流式 + 小 staging：24ms，34 段 uncached memcpy 太慢。
+- 直接写 `lin` 再整帧 memcpy 到 Surface：多 5ms。
+
+720p 渲染路径 52.8 fps（受 vsync 上限）。
+
+### 13.6 VLC 1080p 卡顿：不是解码器问题
+
+VLC 日志：
+
+```
+E/VLC-std: [h264 @ 0xac355200] number of reference frames (0+7) exceeds max (6; ...)
+W/VLC    : libvlc decoder: More than 11 late frames, dropping frame
+```
+
+`[h264 @ ...]` 是 libavcodec **软解**，VLC 进程 CPU 268%，logcat 里没有任何
+`OMX.MTK`。原因是 MTK 组件的能力声明不满足 VLC 的硬解条件：
+
+- 只广告私有格式 `0x7F000001`，没有 `COLOR_FormatSurface(0x7F000789)`；
+- 没有实现 `OMX_IndexParamVideoProfileLevelQuerySupported`，profile 列表为空。
+
+修复在 `ACodec::queryCapabilities()`，只影响能力声明，不改数据路径：
+
+```cpp
+if (!isEncoder && !strcmp(name, "OMX.MTK.VIDEO.DECODER.AVC")) {
+    caps->addColorFormat(0x7F000789 /* COLOR_FormatSurface */);
+    // Baseline / Main / High @ level 4.0 / 4.1 / 4.2
+}
+```
+
+验证：`b8000-capsprobe` 输出
+
+```
+color-formats: 0x7f000001 0x7f000789
+profile-levels: 1/2048 1/4096 1/8192 2/2048 2/4096 2/8192 8/2048 8/4096 8/8192
+```
+
+VLC 随后走 `OMX.MTK.VIDEO.DECODER.AVC`：25~45 秒零 `too late`、零
+libavcodec 日志，CPU 268% → 50%。
+
+### 13.7 部署与验证（2026-11-22）
+
+```
+13a6ec10560db1c69aed7652b9b3cbbe  /system/lib/libstagefright.so
+```
+
+| 项目 | 结果 |
+|---|---|
+| Gallery 1080p 连续 seek | 干净（多轮截图无彩色块） |
+| Gallery 720p / 1080p 显示 | 正确 |
+| `codec -S -R` 1080p | 43.5 fps |
+| VLC 1080p（硬解） | 25~45 秒 0 丢帧 |
+| Moonlight 串流 | 正常（用户实测） |
+
+### 13.8 已知限制
+
+- 1080p de-tile 约 11ms；30fps 片源有余量，60fps 片源不够。
+- de-tile 是纯 CPU 的块置换，UFO 布局依赖 MTK 4.4 VDEC；换内核/gralloc
+  要重新核对。
+- 能力声明是补出来的：组件实际能解的 profile/level 以 1080p 为准。
