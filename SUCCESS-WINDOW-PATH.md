@@ -48,6 +48,8 @@ fb0 两个缓冲：97.4% 非黑、9278 色，主色 0xda8ea3（壁纸粉紫）
 | `shim/b8000-wseglprobe` | 直接调 WSEGL 跳表 | 跳表[5]/[12] 返回 0 |
 | `shim/b8000-pvrfn` | 读 PVR 全局槽位 + dladdr | 定位到 gralloc 私有函数 |
 | `shim/b8000-hwcprobe` | hw_get_module + open | `HWC_HARDWARE_COMPOSER = "composer"` |
+| `b8000-grallocstride` | gralloc0 各宽度/usage 的 stride 与 handle 字段 | `1080 -> stride 1088`，stride 在 +0x4c |
+| `b8000-eglimgprobe` | EGLImage 采样 / `glTexSubImage2D` 上传的 stride 行为 | 上传按 width 铺行，逐行上传才正确 |
 
 HWC 通过 property 自报状态（无 logcat 也能诊断）：
 
@@ -794,12 +796,16 @@ surfaceflinger 崩成僵尸，系统卡在 Lenovo logo 起不来。
 | +0x48/+0x4c | 缓存的 magic/flags |
 | +0x50 | 链表 next |
 
-### private_handle_t 布局（确认）
+### private_handle_t 布局（2026-11-24 实测更正）
 
 ```
-+0x18 magic   +0x1c flags
-+0x24 width   +0x28 height   +0x2c stride
++0x24 width   +0x28 height   +0x2c 1（不是 stride）
++0x38 size（字节，= stride * height * 4）
++0x4c stride  +0x50 height
 ```
+
+`b8000-grallocstride` 在 1080/1280 宽 RGBA 上逐字段对比得出；之前记的
+「+0x2c = stride」是错的，+0x2c 恒为 1。
 
 ### 错误码 9 的真正含义
 

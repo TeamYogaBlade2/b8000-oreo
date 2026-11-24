@@ -359,6 +359,32 @@ gralloc/EGLImage 的 stride，见后续。
 
 提交：`8c918693 b8000: force software bitmaps to work around hardware bitmap corruption`
 
+#### 后续（2026-11-24）：找到真正根因，恢复 hardware bitmap
+
+用新写的两个探针实测（源码在 `device/lenovo/b8000/media/`）：
+
+- `b8000-grallocstride`：gralloc stride 本身是**对的**（1080→1088、
+  1000→1024、1280→1280），加不加 `0x33` SW 位都一样；
+- `b8000-eglimgprobe`：**EGLImage 采样也是对的**（按 stride）；
+- 错在**写入**：PowerVR 的 `glTexSubImage2D` 往 EGLImage 纹理里写多行时
+  不认目标 stride，把 height 行按 width 连续铺。1080 宽的图每行错 8 像素
+  → 花屏横线 + 底部越界黑块。改成每次只写一行（height=1）时，驱动会用
+  正确 stride，数据写对。
+
+修法（`frameworks/base`）：
+
+- `libs/hwui/renderthread/OpenGLPipeline.cpp`、
+  `libs/hwui/pipeline/skia/SkiaOpenGLPipeline.cpp`：hardware bitmap 上传
+  改成逐行 `glTexSubImage2D`；
+- `core/jni/android/graphics/BitmapFactory.cpp`：去掉 `isHardware = false`。
+
+验证：F-Droid 的 1080x1920 全屏截图、838x409 banner、120x213 缩略图
+（stride 864 / 128）全部正常；logcat 可见
+`B8000 hwbitmap 838x409 stride=864 (per-row upload)`。
+
+代价：每张图一次逐行上传（约 height 次 GL 调用），只在解码/首绘发生，
+不是每帧。
+
 ### bug #19（2026-11-14）：1 GB 无 swap → kswapd/IO thrash 再次卡死
 
 F-Droid 硬件位图修好后，设备又出现“卡死”。这次不是 EINT 风暴：

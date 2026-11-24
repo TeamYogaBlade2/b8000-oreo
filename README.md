@@ -11,7 +11,7 @@
 | PowerVR SGX544MP（4.4 blob） | ✅ |
 | WiFi（MT6628） | ✅ 固件/连接/DNS/校验/信号格全通 |
 | WiFi EINT 风暴 / 卡死 | ✅ 检测到假中断后自动降级 polling |
-| 图片渲染（Coil/hardware bitmap） | ✅ 强制软件位图，F-Droid 截图正常 |
+| 图片渲染（Coil/hardware bitmap） | ✅ 已恢复 hardware bitmap；PVR `glTexSubImage2D` 逐行上传绕过 stride bug |
 | 内存（1 GB / 无 swap） | ✅ 512 MB zram swap，防 kswapd 卡死 |
 | APKPure 导致 system_server abort | ✅ 软件位图取 GraphicBuffer 不再 fatal |
 | 低内存回收（LMK） | ✅ 改用内核 LMK，minfree/adj 生效 |
