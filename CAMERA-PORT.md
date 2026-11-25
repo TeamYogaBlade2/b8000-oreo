@@ -2,7 +2,7 @@
 
 > 结论先说：内核和 sensor 驱动是齐的，但原厂 4.4.2 camera HAL 是 HAL3
 > blob，深度依赖 4.4 的 framework 库，不能直接塞进 8.1 的 camera
-> provider。真正可走的路只有“4.4.2 HAL 独立进程 + 8.1 HAL3 桥”，
+> provider。真正可走的路只有“4.4.2 HAL 独立进程 + 8.1 HAL1 桥”，
 > 这是一个大工程，未完成。
 
 ## 0. 当前状态
@@ -12,9 +12,9 @@
 | 内核 camera/ISP/imgsensor 驱动 | ✅ 已内置（A5142 + ov9760 + CAM_CAL） |
 | 设备节点 | ✅ `/dev/kd_camera_hw*`、`/dev/camera-*`、`/dev/CAM_CAL_DRV`、`/dev/FM50AF` |
 | 节点权限 | ✅ `b8000-camera.rc` 设成 `system:camera 0660` |
-| 8.1 camera provider | 🚧 AOSP 源码可编译，但未加入构建（没有可用 HAL） |
-| 4.4.2 camera HAL | ❌ 不能直接加载（ABI/namespace 不兼容） |
-| 8.1 应用拍照/预览 | ❌ 暂无 |
+| 8.1 camera provider | 🚧 AOSP 源码可编译，但未加入构建（桥未完成） |
+| 4.4.2 camera HAL | ✅ 独立进程 PoC：`dlopen`/枚举 `cameras=1`/`open(0)` 全部成功 |
+| 8.1 应用拍照/预览 | 🚧 需要 HAL1 桥（PoC 已验证 HAL 可用） |
 
 ## 1. 内核侧
 
@@ -175,13 +175,13 @@ tpipe + 3A + buffer 管线；工作量比“4.4 HAL 独立进程 + 桥”更大�
 
 ## 4. 可行路线（未实施）
 
-### 路线 A：4.4.2 HAL 独立进程 + 8.1 HAL3 桥（唯一现实路线）
+### 路线 A：4.4.2 HAL 独立进程 + 8.1 HAL1 桥（唯一现实路线）
 
 1. 把 4.4.2 HAL 及全部 4.4 依赖放到私有目录（例如
    `/vendor/camera44/lib`），用独立进程 + 私有 linker namespace 运行；
 2. 该进程 `dlopen` `camera.default.so`，实现 `camera_module_t` 的
    `open`/`get_number_of_cameras`/`get_camera_info`；
-3. 8.1 侧实现一个 HAL3 `camera3_device_ops_t` 代理，把
+3. 8.1 侧实现一个 HAL1 `camera_device_ops_t` 代理，把
    `set_preview_window`/`set_callbacks`/`start_preview`/`take_picture`
    转发到 4.4 进程；
 4. preview 缓冲：4.4 进程分配 gralloc buffer，通过 fd 传给 8.1 侧，
@@ -211,14 +211,47 @@ ISP），要写 V4L2 桥等于重写内核 camera 驱动，工作量更大。
 - `USE_CAMERA_STUB` 在 8.1 里已经不起作用（provider/HAL 分离），
   保留它只是历史遗留。
 
-## 6. 下一步建议
+## 6. 桥 PoC（2026-11-25，已通过）
 
-如果继续，先做路线 A 的 PoC：
+按路线 A 先做了独立进程 PoC，完整步骤/源码见
+`poc/camera44/README.md`。结果：
 
-1. 把 4.4.2 camera HAL + 依赖打包到设备私有目录（网络 adb 现在可用，
-   传输不再是瓶颈）；
-2. 写一个独立进程 `camera44_probe`，`dlopen` HAL、设置 MCLK/ISP、
-   调用 `get_number_of_cameras`/`get_camera_info`，确认能拿到 A5142；
-3. PoC 通过后再写 8.1 HAL3 代理和 buffer/metadata 转发。
+```
+dlopen ok
+module: id=camera name=MediaTek Camera Module api=513.256
+cameras=1
+camera 0: ret=0 facing=0 orientation=0 devver=0x100
+No Customer Sensor Init File Exist
+open(0): ret=0 dev=0xb6be6008 tag=0x48574454 version=0x100
+rc=0
+```
 
-在 PoC 成功前，不建议把 camera provider 加进系统镜像。
+关键补丁：
+
+- `camera.default.so` 里 `/system/lib/libcam_platform.so` 补丁成
+  `/data/cam44/libcam_platform.so`（同长度）；
+- `cam44_compat.c`：`free` 跳过静态 `String8` 指针、`ioprio_*`、
+  3 个 old ARM C++ EH 符号、静默 `__android_log_*`；
+- 把 compat 复制成私有 `liblog.so`：4.4 `libutils/libcamera_client`
+  的日志会把坏 `String8` 指针传进 8.1 `liblog`，导致
+  `android_log_printLogLine` SIGSEGV；
+- 空 `libGLES_trace.so` stub：4.4 `libEGL` 只引用 7 个 trace 符号，
+  原厂 trace 库在 8.1 属性数据上跳飞。
+
+内核侧同时看到 `S24CAM_CAL` 读 OTP、`ISP_EnableClock/ISP_release`，
+说明 sensor/ISP/CAM_CAL 时序都对。`No Customer Sensor Init File Exist`
+表示 HAL 用默认参数，`open` 仍成功。
+
+## 7. 下一步：真正的桥
+
+PoC 证明了“4.4 HAL 能在独立进程里跑”。桥需要：
+
+1. 常驻 4.4 HAL host 进程，加载 `camera.default.so` 并持有
+   `camera_device_t`；
+2. 8.1 侧实现 HAL1 `camera_module_t`/`camera_device_t` 代理，通过
+   Unix socket/binder 转发枚举/open/device ops；
+3. preview/still buffer 跨进程：host 侧 4.4 `ANativeWindow`/
+   `camera_memory_t` 回调，8.1 侧转成 gralloc fd/`ANativeWindow`；
+4. 先做 still capture，再做 preview。
+
+在桥完成前，camera provider 仍不加入系统镜像。

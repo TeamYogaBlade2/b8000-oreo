@@ -29,7 +29,7 @@
 | 蓝牙 | ✅ AOSP 8.1 栈 + `libbt-vendor`；BT ON、WiFi+BT 共存、A2DP 出声均已上机验证（见 `BLUETOOTH-PORT.md` §9） |
 | 传感器（BMA056 加速度） | ✅ 加速度/磁力/光感已上报；自动旋转可用（见 `SENSOR-PORT.md`、`GPU-ROTATION-RE.md` §9） |
 | 振动（MT6320 PMIC） | ✅ 框架 → HIDL `android.hardware.vibrator@1.0` → legacy HAL → `/sys/class/timed_output/vibrator/enable` 全链路；`cmd vibrator` 和应用振动可用（见 `VIBRATOR-PORT.md`） |
-| 摄像头（后置 A5142） | 🚧 内核/节点已就绪；4.4.2 HAL 与 8.1 framework libs ABI 不兼容，需独立进程 + HAL1 桥（见 `CAMERA-PORT.md`） |
+| 摄像头（后置 A5142） | 🚧 内核/节点已就绪；4.4 HAL 独立进程 PoC 已通过（`cameras=1`、`open(0)`），待 8.1 HAL1 桥（见 `CAMERA-PORT.md`、`poc/camera44/`） |
 | GPS / FM | 未做 |
 
 > **Git 规则**：只允许本地 `commit`；**禁止 `git push` / `repo upload` /
