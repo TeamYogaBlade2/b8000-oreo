@@ -29,6 +29,7 @@
 | 蓝牙 | ✅ AOSP 8.1 栈 + `libbt-vendor`；BT ON、WiFi+BT 共存、A2DP 出声均已上机验证（见 `BLUETOOTH-PORT.md` §9） |
 | 传感器（BMA056 加速度） | ✅ 加速度/磁力/光感已上报；自动旋转可用（见 `SENSOR-PORT.md`、`GPU-ROTATION-RE.md` §9） |
 | 振动（MT6320 PMIC） | ✅ 框架 → HIDL `android.hardware.vibrator@1.0` → legacy HAL → `/sys/class/timed_output/vibrator/enable` 全链路；`cmd vibrator` 和应用振动可用（见 `VIBRATOR-PORT.md`） |
+| 摄像头（后置 A5142） | 🚧 内核/节点已就绪；4.4.2 HAL 与 8.1 framework libs ABI 不兼容，需独立进程 + HAL1 桥（见 `CAMERA-PORT.md`） |
 | GPS / FM | 未做 |
 
 > **Git 规则**：只允许本地 `commit`；**禁止 `git push` / `repo upload` /
@@ -52,6 +53,7 @@ WiFi 最终 `system.img`：md5 `dc6446af92376c28942c239849ef3d3f`。
 | `BT-INIT-REVERSE.md` | **原厂 4.4.2 `libbluetooth_mtk.so` 逆向：19 条 HCI VS 初始化命令、NVRAM 结构、事件/超时** |
 | `SENSOR-PORT.md` | BMA056/BMM056/AL3320x 传感器移植、数据 ABI、HIDL wrapper、旋转崩溃分析 |
 | `VIBRATOR-PORT.md` | MT6320 PMIC 振动移植：VibratorService → HIDL → legacy HAL、manifest、SELinux 标签、验证 |
+| `CAMERA-PORT.md` | 后置 A5142 移植调查：内核节点、4.4.2 HAL 依赖、8.1 ABI 不兼容、桥接路线 |
 | `../device/lenovo/b8000/VIBRATOR.md` | 振动维护手册：部署、标签、验证、回滚 |
 | `VIDEO-DECODE.md` | **H.264 硬解：4.4 OMX/VCODEC 栈、M4U/devmap、fd 克隆、v1 native buffer、buffer 数对齐、UFO de-tile** |
 | `../device/lenovo/b8000/VIDEO.md` | H.264 硬解维护手册：部署 md5、init service、自测、回退、已知限制 |
