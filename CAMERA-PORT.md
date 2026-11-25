@@ -1,8 +1,8 @@
 # B8000 后置摄像头移植调查（2026-11-25）
 
-> 结论先说：内核和 sensor 驱动是齐的，但原厂 4.4.2 camera HAL 是 HAL1
+> 结论先说：内核和 sensor 驱动是齐的，但原厂 4.4.2 camera HAL 是 HAL3
 > blob，深度依赖 4.4 的 framework 库，不能直接塞进 8.1 的 camera
-> provider。真正可走的路只有“4.4.2 HAL 独立进程 + 8.1 HIDL 桥”，
+> provider。真正可走的路只有“4.4.2 HAL 独立进程 + 8.1 HAL3 桥”，
 > 这是一个大工程，未完成。
 
 ## 0. 当前状态
@@ -110,6 +110,49 @@ libjpeg.so libion.so libhardware.so libstlport.so libaed.so lib3a.so
 libnvram.so libJpgEncPipe.so libmpo.so libbwc.so ...
 ```
 
+### 2.1 HAL3 分层（逆向）
+
+`camera.default.so` 不是简单的 HAL1 shim，而是 MTK 的 HAL3 manager：
+
+- 导出 `NSCam::CamDeviceManagerImp`、
+  `CamDeviceManagerBase::open/getNumberOfDevices/getDeviceInfo`，
+  以及 `android::MtkCamUtils::DevMetaInfo`；
+- 字符串里有 `CAMERA_DEVICE_API_VERSION_3_0`、
+  `instantiate_camera_module`；
+- `openDeviceLocked()` 通过 `NSCam::ICamDevice` 和
+  `/system/lib/libcam_platform.so` 找到平台实现。
+
+平台实现再往下：
+
+```
+camera.default.so (HAL3 manager, 25 KB)
+  -> libcam_platform.so
+  -> libcam.device1.so (Cam1Device) / libcam.camadapter.so
+  -> libcam.campipe.so / libcam.camshot.so / libcam.camadapter
+  -> libcamdrv.so (sensor/CSI2/ISP/ION 寄存器层)
+  -> libcamalgo.so (AE/AWB/AF) + libfeatureio.so
+```
+
+`libcamdrv.so` 的导出（相对干净的一层）：
+
+```
+SensorHalImp::initSensor/searchSensor/getSensorInfo/setCSI2Config
+ImgSensorDrv / AtvSensorDrv
+SeninfDrvImp::setTg1InputCfg / setTg1SensorModeCfg
+IspDrvImp / IspDrvVirImp::readReg/writeReg/waitIrq
+IMemDrvImp (ION/M4U)
+tpipe_main_platform / tpipe_*
+```
+
+它**不依赖** `libgui`/`libbinder`/`libcamera_client`，但真正决定“能出图”
+的 ISP tpipe 配置、buffer 管理、JPEG 编码和 3A 在
+`libcam.camadapter`/`camshot`/`campipe`/`libcamalgo` 里，而这些正是深度
+依赖 4.4 framework libs 的部分。
+
+所以“自己写一个 HAL”如果直接用 `libcamdrv`，等于重写 MTK 的 ISP
+tpipe + 3A + buffer 管线；工作量比“4.4 HAL 独立进程 + 桥”更大，也更难
+验证。**不建议自己重写 HAL。**
+
 ## 3. 为什么不能直接放进 8.1 provider
 
 8.1 的 `android.hardware.camera.provider@2.4-service` 是 **vendor**
@@ -132,13 +175,13 @@ libnvram.so libJpgEncPipe.so libmpo.so libbwc.so ...
 
 ## 4. 可行路线（未实施）
 
-### 路线 A：4.4.2 HAL 独立进程 + 8.1 HAL1 桥（唯一现实路线）
+### 路线 A：4.4.2 HAL 独立进程 + 8.1 HAL3 桥（唯一现实路线）
 
 1. 把 4.4.2 HAL 及全部 4.4 依赖放到私有目录（例如
    `/vendor/camera44/lib`），用独立进程 + 私有 linker namespace 运行；
 2. 该进程 `dlopen` `camera.default.so`，实现 `camera_module_t` 的
    `open`/`get_number_of_cameras`/`get_camera_info`；
-3. 8.1 侧实现一个 HAL1 `camera_module_t` 代理，把
+3. 8.1 侧实现一个 HAL3 `camera3_device_ops_t` 代理，把
    `set_preview_window`/`set_callbacks`/`start_preview`/`take_picture`
    转发到 4.4 进程；
 4. preview 缓冲：4.4 进程分配 gralloc buffer，通过 fd 传给 8.1 侧，
@@ -176,6 +219,6 @@ ISP），要写 V4L2 桥等于重写内核 camera 驱动，工作量更大。
    传输不再是瓶颈）；
 2. 写一个独立进程 `camera44_probe`，`dlopen` HAL、设置 MCLK/ISP、
    调用 `get_number_of_cameras`/`get_camera_info`，确认能拿到 A5142；
-3. PoC 通过后再写 8.1 HAL1 代理和 preview buffer 转发。
+3. PoC 通过后再写 8.1 HAL3 代理和 buffer/metadata 转发。
 
 在 PoC 成功前，不建议把 camera provider 加进系统镜像。
