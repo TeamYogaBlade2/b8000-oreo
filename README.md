@@ -3,7 +3,7 @@
 设备：Lenovo YOGA Tablet 10 B8000-F（MT8389/MT6589，blade10 主板）
 基线：AOSP 8.1.0_r81 + Android Go
 
-## 当前状态（2026-11-21）
+## 当前状态（2026-11-25）
 
 | 子系统 | 状态 |
 |---|---|
@@ -11,6 +11,7 @@
 | PowerVR SGX544MP（4.4 blob） | ✅ |
 | WiFi（MT6628） | ✅ 固件/连接/DNS/校验/信号格全通 |
 | WiFi EINT 风暴 / 卡死 | ✅ 检测到假中断后自动降级 polling |
+| 蜂窝 / 电话（无 modem） | ✅ 源码级移除 `TeleService`/`MmsService`/`Telecom`，`ro.radio.noril=1`，声明无语音/短信；开机 `TelecomService` ANR 消失（见 `DEVICE-NOTES.md` §8） |
 | 图片渲染（Coil/hardware bitmap） | ✅ 已恢复 hardware bitmap；PVR `glTexSubImage2D` 逐行上传绕过 stride bug |
 | 内存（1 GB / 无 swap） | ✅ 512 MB zram swap，防 kswapd 卡死 |
 | APKPure 导致 system_server abort | ✅ 软件位图取 GraphicBuffer 不再 fatal |
@@ -23,7 +24,7 @@
 | 关机充电（KPOC） | ✅ 源码已修（`mt_power_off` 用 kpoc reset + 内核导出 `androidboot.mode=charger`），待上机验证 |
 | 背光 / USB / adb | ✅ |
 | 音频 / 媒体播放 | ✅ 内核 ALSA 驱动 + tiny HAL；`tinyplay`、AudioFlinger、MediaPlayer（铃声/音乐）均已试听正常；蓝牙 A2DP 出声已验证 |
-| H.264 硬解（MTK OMX） | ✅ 4.4 `libMtkOmxVdec`/`libvcodecdrv` 全链路；UFO->YV12 de-tile 后 720p 69~80 fps、1080p 34~38 fps，Gallery 显示验证通过；`/dev` 节点由 init service 自动创建（见 `VIDEO-DECODE.md` §12） |
+| H.264 硬解（MTK OMX） | ✅ 4.4 `libMtkOmxVdec`/`libvcodecdrv` 全链路；输出端口 ByteBuffer 解耦 + `SoftwareRenderer` UFO->YV12（不再原地改 DPB），1080p 渲染 ~43 fps；Gallery seek / Moonlight / VLC 硬解均正常（见 `VIDEO-DECODE.md` §13） |
 | 蓝牙 | ✅ AOSP 8.1 栈 + `libbt-vendor`；BT ON、WiFi+BT 共存、A2DP 出声均已上机验证（见 `BLUETOOTH-PORT.md` §9） |
 | 传感器（BMA056 加速度） | ✅ 加速度/磁力/光感已上报；自动旋转可用（见 `SENSOR-PORT.md`、`GPU-ROTATION-RE.md` §9） |
 | GPS / FM | 未做 |

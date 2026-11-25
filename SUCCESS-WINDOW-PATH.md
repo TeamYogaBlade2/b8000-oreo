@@ -82,7 +82,7 @@ b8000.hwc.force_overlay = 0
 - 未解决/待优化：
   1. `screencap` 在 PVR 下仍拿不到图（`captureScreenImplLocked` 路径），需要单独查；
   2. MTK 原厂 HWC 的 `getMVA` 仍失败（硬件 OVL 合成不可用），目前用自写 shim；
-  3. 系统偶发 `TelecomService` ANR（与 GPU 无直接关系，待观察）；
+  3. ~~系统偶发 `TelecomService` ANR~~（2026-11-25 已解决：本机无 modem，已从设备树移除 `TeleService`/`Telecom`，见 `DEVICE-NOTES.md` §8）；
   4. 性能基线尚未测量。
 
 ---

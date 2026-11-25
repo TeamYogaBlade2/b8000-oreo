@@ -92,3 +92,42 @@ on post-fs-data
 本轮因此多花了一次重启：节点缺失时 MTK OMX 的
 `SetParameter(PortDefinition)` 会返回 `BadParameter(-22)`，看起来像
 “configure 失败”，实际是 `/dev/devmap`/`/dev/Vcodec` 不存在。
+
+## 8. 无蜂窝网络配置（2026-11-25）
+
+B8000-F 没有 modem：`getprop | grep -i ril` 为空，TelephonyRegistry 一直
+是 `OUT_OF_SERVICE`。但 `com.android.phone`（模块名 `TeleService`）是
+persistent 进程，会一直起来等 RIL；`Telecom` 的 `TelecomService` 跑在
+system_server 里，每次开机都会卡住，触发
+`ANR in system ... executing service com.android.server.telecom/.components.TelecomService`。
+
+源码级处理（`device/lenovo/b8000`）：
+
+- `device.mk` 末尾：
+
+  ```make
+  PRODUCT_PACKAGES := $(filter-out TeleService MmsService Telecom,$(PRODUCT_PACKAGES))
+  PRODUCT_SYSTEM_SERVER_APPS := $(filter-out Telecom,$(PRODUCT_SYSTEM_SERVER_APPS))
+  PRODUCT_PROPERTY_OVERRIDES += ro.radio.noril=1
+  ```
+
+- overlay `config.xml`：
+
+  ```xml
+  <bool name="config_voice_capable">false</bool>
+  <bool name="config_sms_capable">false</bool>
+  ```
+
+- `TelephonyProvider` 保留（按需启动的 provider，不常驻）。
+
+单机部署（TWRP，替代整镜像）：
+
+- `framework-res.apk`（overlay）→ `/system/framework/framework-res.apk`
+- `build.prop`（`ro.radio.noril=1`）→ `/system/build.prop`
+- 删除 `/system/priv-app/{TeleService,MmsService,Telecom}`
+
+验证：开机后 `ps` 没有 `com.android.phone`/`telecom`；`/data/anr` 不再
+新增；`getprop ro.radio.noril` = 1；Wi-Fi 正常。
+
+注意：`pm disable-user` 拦不住 persistent 的 `com.android.phone`，
+必须从镜像/APK 层面移除。
