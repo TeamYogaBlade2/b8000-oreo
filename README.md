@@ -28,6 +28,7 @@
 | H.264 硬解（MTK OMX） | ✅ 4.4 `libMtkOmxVdec`/`libvcodecdrv` 全链路；输出端口 ByteBuffer 解耦 + `SoftwareRenderer` UFO->YV12（不再原地改 DPB），1080p 渲染 ~43 fps；Gallery seek / Moonlight / VLC 硬解均正常（见 `VIDEO-DECODE.md` §13） |
 | 蓝牙 | ✅ AOSP 8.1 栈 + `libbt-vendor`；BT ON、WiFi+BT 共存、A2DP 出声均已上机验证（见 `BLUETOOTH-PORT.md` §9） |
 | 传感器（BMA056 加速度） | ✅ 加速度/磁力/光感已上报；自动旋转可用（见 `SENSOR-PORT.md`、`GPU-ROTATION-RE.md` §9） |
+| 振动（MT6320 PMIC） | ✅ 框架 → HIDL `android.hardware.vibrator@1.0` → legacy HAL → `/sys/class/timed_output/vibrator/enable` 全链路；`cmd vibrator` 和应用振动可用（见 `VIBRATOR-PORT.md`） |
 | GPS / FM | 未做 |
 
 > **Git 规则**：只允许本地 `commit`；**禁止 `git push` / `repo upload` /
@@ -50,6 +51,8 @@ WiFi 最终 `system.img`：md5 `dc6446af92376c28942c239849ef3d3f`。
 | `BLUETOOTH-PORT.md` | MT6628 蓝牙：AOSP 8.1 HAL + `libbt-vendor`(/dev/stpbt, H4) 的移植记录 |
 | `BT-INIT-REVERSE.md` | **原厂 4.4.2 `libbluetooth_mtk.so` 逆向：19 条 HCI VS 初始化命令、NVRAM 结构、事件/超时** |
 | `SENSOR-PORT.md` | BMA056/BMM056/AL3320x 传感器移植、数据 ABI、HIDL wrapper、旋转崩溃分析 |
+| `VIBRATOR-PORT.md` | MT6320 PMIC 振动移植：VibratorService → HIDL → legacy HAL、manifest、SELinux 标签、验证 |
+| `../device/lenovo/b8000/VIBRATOR.md` | 振动维护手册：部署、标签、验证、回滚 |
 | `VIDEO-DECODE.md` | **H.264 硬解：4.4 OMX/VCODEC 栈、M4U/devmap、fd 克隆、v1 native buffer、buffer 数对齐、UFO de-tile** |
 | `../device/lenovo/b8000/VIDEO.md` | H.264 硬解维护手册：部署 md5、init service、自测、回退、已知限制 |
 | `GPU-ROTATION-RE.md` | **自动旋转崩溃离线逆向：WSEGL 记录/9 重试/Delete-Create 握手、hwui fatal 路径、探针与下一步** |
