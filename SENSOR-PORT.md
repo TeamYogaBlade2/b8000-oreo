@@ -375,3 +375,39 @@ framework-res.apk 通过 TWRP 覆盖 `/system/framework/framework-res.apk`
   没起来；把 `screen_brightness_mode` 0→1 再写一次即可。
 - 屏幕熄灭时 `mLightSensorEnabled` 会是 false，唤醒后才变 true，
   属正常行为。
+
+### 8.5 最低亮度闪烁（2026-11-25 已修）
+
+现象：环境光很暗、自动亮度滑到最低时，屏幕可见闪烁。
+
+根因：
+
+- framework 默认 `config_screenBrightnessDark = 1`；
+- `DisplayPowerController` 的自动亮度下限是
+  `min(config_screenBrightnessSettingMinimum=10,
+       config_screenBrightnessDim=10,
+       config_screenBrightnessDark=1) = 1`；
+- 暗光 + 最低调整时 `mScreenAutoBrightness` / `mActualBacklight` 会到 1；
+- BLS PWM 周期 256，duty=1 时占空比约 0.4%，这块面板会闪。
+
+寄存器实测（`/sys/kernel/debug/dispsys` 的 `regr:`）：
+
+```
+duty=1   BLS_PWM_DUTY = 0x00080001   （可见闪烁）
+duty=10  BLS_PWM_DUTY = 0x0008000A   （稳定）
+BLS_PWM_CON = 0x00050024             （div=0x24）
+```
+
+修法：overlay 把 `config_screenBrightnessDark` 抬到 10，与手动最小亮度
+`config_screenBrightnessSettingMinimum` 一致。改后：
+
+```
+mScreenBrightnessDarkConfig=10
+mScreenBrightnessRangeMinimum=10
+mAmbientLux=20.0
+mScreenAutoBrightness=10
+mActualBacklight=10
+```
+
+用户确认最低亮度不再闪烁。framework-res.apk 更新为
+`a2e26b2217a24877bc7537ab44de5cfe`。
