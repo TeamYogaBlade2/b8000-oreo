@@ -970,16 +970,27 @@ mt6628_crystal_triming_set: nvram len(10) too short,
 
 属预期——它回退到默认 crystal trim，和完全没有 NVRAM 时一致。
 
-### 实现
+### 实现：设备端从 eMMC CID 派生
 
-- 模板：`device/lenovo/b8000/prebuilt/etc/wifi_nvram_mac.bin`
-  （10 字节，MAC `00:08:22:12:74:fc`）；
+eMMC CID 是每台设备唯一的（本机
+`1501004b385530304d04656888908073`），用它派生 MAC：
+
+```sh
+H=$(echo -n "$CID" | md5sum | cut -c1-6)   # 6 个 hex 字符
+# MAC = 00:08:22:${H[0:2]}:${H[2:4]}:${H[4:6]}
+```
+
 - 首次开机脚本：`rootdir/b8000-wifi-mac.sh`，只在文件不存在时
-  `mkdir -p /data/nvram/APCFG/APRDEB` 并复制模板；
+  `mkdir -p /data/nvram/APCFG/APRDEB` 并按上面的规则生成 10 字节文件；
+- CID 为空/非 hex/全 0/全 f 时退回 `/dev/urandom` 取 3 字节；
+- 全 0 后缀会改成 `...:00:00:01`，避免异常 MAC；
 - init 服务：`rootdir/b8000-wifi-mac.rc`，
   `class core` + `oneshot` + `seclabel u:r:init:s0`，
   `on post-fs-data` 启动；
-- `device.mk` 把 rc/脚本/模板复制进 `/system`。
+- `device.mk` 把 rc/脚本复制进 `/system`。
+
+不同设备的 CID 不同，生成的 MAC 也不同；同一设备即使恢复出厂设置
+（`/data` 被清空）也会从同一个 CID 重新生成同一个 MAC。
 
 WLAN probe 在开机约 60 秒后（WMT 初始化完成）才执行，
 `post-fs-data` 早已把文件准备好。
@@ -989,12 +1000,15 @@ WLAN probe 在开机约 60 秒后（WMT 初始化完成）才执行，
 ```
 init.svc.b8000_wifi_mac = stopped          # oneshot 完成
 /data/nvram/APCFG/APRDEB/WIFI:
-  00 00 00 00 00 08 22 12 74 fc            # 10 字节
+  00 00 00 00 00 08 22 77 bd 18            # 10 字节
 ip link show wlan0
-  link/ether 00:08:22:12:74:fc
+  link/ether 00:08:22:77:bd:18
 ```
 
-连续两次重启 MAC 均保持 `00:08:22:12:74:fc`。
+本机 CID `1501004b...8073` → md5 前 6 位 `77bd18`；连续重启 MAC 不变。
 
-换 MAC：修改 `wifi_nvram_mac.bin` 的 bytes 4..9，重新构建/部署；
-已有设备删掉 `/data/nvram/APCFG/APRDEB/WIFI` 后重启即可重新生成。
+连续两次重启 MAC 均保持 `00:08:22:77:bd:18`。
+
+同一设备删掉 `/data/nvram/APCFG/APRDEB/WIFI` 后重启会按同一 CID
+重新派生（值不变）。确实需要换值时，可手工在 `/data` 写入 10 字节
+文件，或临时修改脚本里的派生规则。
