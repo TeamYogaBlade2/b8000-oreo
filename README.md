@@ -9,7 +9,7 @@
 |---|---|
 | 开机 / 显示 / 触摸 | ✅ |
 | PowerVR SGX544MP（4.4 blob） | ✅ |
-| WiFi（MT6628） | ✅ 固件/连接/DNS/校验/信号格全通 |
+| WiFi（MT6628） | ✅ 固件/连接/DNS/校验/信号格全通；MAC 已固定（首次开机生成 10 字节 NVRAM，见 `WIFI-PORT.md` §13） |
 | WiFi EINT 风暴 / 卡死 | ✅ 检测到假中断后自动降级 polling |
 | 蜂窝 / 电话（无 modem） | ✅ 源码级移除 `TeleService`/`MmsService`/`Telecom`，`ro.radio.noril=1`，声明无语音/短信；开机 `TelecomService` ANR 消失（见 `DEVICE-NOTES.md` §8） |
 | 图片渲染（Coil/hardware bitmap） | ✅ 已恢复 hardware bitmap；PVR `glTexSubImage2D` 逐行上传绕过 stride bug |

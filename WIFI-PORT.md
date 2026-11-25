@@ -923,3 +923,78 @@ dmesg | grep b8000sdio               # 是否触发降级
 
 
 
+
+## 十三、固定 WiFi MAC（2026-11-25）
+
+### 现象
+
+每次开机 `wlan0` 的 MAC 都变，规律是 `00:08:22:xx:xx:xx`。
+
+### 根因
+
+- `/data/nvram/APCFG/APRDEB/WIFI` 不存在；
+- `wlanUpdateNetworkAddress()`（`wlan/common/wlan_lib.c`）在
+  `kalRetrieveNetworkAddress()` 失败后动态生成：
+
+  ```c
+  rMacAddr[0] = 0x00;
+  rMacAddr[1] = 0x08;
+  rMacAddr[2] = 0x22;
+  kalMemCopy(&rMacAddr[3], &u4SysTime, 3);   // jiffies 低 3 字节
+  ```
+
+  所以每次开机都不同。
+
+### 关键点：短文件
+
+驱动读 MAC 和读“NVRAM 是否可用”的位置不同：
+
+- `kalRetrieveNetworkAddress()`：只读
+  `OFFSET_OF(WIFI_CFG_PARAM_STRUCT, aucMacAddress) = 4` 开始的 6 字节；
+- `glLoadNvram()`：先读 offset
+  `sizeof(WIFI_CFG_PARAM_STRUCT) - 2 = 510`，成功才设
+  `fgNvramAvailable = TRUE`，然后加载国家码/TX power/EFUSE/信道表。
+
+因此给一个 **10 字节文件**（4 字节版本 + 6 字节 MAC）即可：
+
+- MAC 从 offset 4 读到 → `Using host-supplied MAC address`；
+- offset 510 读取失败 → `fgNvramAvailable=FALSE`，国家码/TX power/
+  信道表继续用驱动默认值，不改变现有 Wi-Fi 行为。
+
+WMT combo 驱动会打印：
+
+```
+mt6628_crystal_triming_set: nvram len(10) too short,
+    crystalTimging value offset(109)
+```
+
+属预期——它回退到默认 crystal trim，和完全没有 NVRAM 时一致。
+
+### 实现
+
+- 模板：`device/lenovo/b8000/prebuilt/etc/wifi_nvram_mac.bin`
+  （10 字节，MAC `00:08:22:12:74:fc`）；
+- 首次开机脚本：`rootdir/b8000-wifi-mac.sh`，只在文件不存在时
+  `mkdir -p /data/nvram/APCFG/APRDEB` 并复制模板；
+- init 服务：`rootdir/b8000-wifi-mac.rc`，
+  `class core` + `oneshot` + `seclabel u:r:init:s0`，
+  `on post-fs-data` 启动；
+- `device.mk` 把 rc/脚本/模板复制进 `/system`。
+
+WLAN probe 在开机约 60 秒后（WMT 初始化完成）才执行，
+`post-fs-data` 早已把文件准备好。
+
+### 验证
+
+```
+init.svc.b8000_wifi_mac = stopped          # oneshot 完成
+/data/nvram/APCFG/APRDEB/WIFI:
+  00 00 00 00 00 08 22 12 74 fc            # 10 字节
+ip link show wlan0
+  link/ether 00:08:22:12:74:fc
+```
+
+连续两次重启 MAC 均保持 `00:08:22:12:74:fc`。
+
+换 MAC：修改 `wifi_nvram_mac.bin` 的 bytes 4..9，重新构建/部署；
+已有设备删掉 `/data/nvram/APCFG/APRDEB/WIFI` 后重启即可重新生成。
