@@ -75,7 +75,7 @@
 | `libEGL_mtk.so` | `6875588a4bf8c429baa42a4ffcef49ea` | EGL veneer |
 
 WSEGL 只有 52 个函数，跳表版本 4，表项含义见
-`b8000-work/REV-WSEGL.md` §3。
+`REV-WSEGL.md` §3（同目录）。
 
 ---
 

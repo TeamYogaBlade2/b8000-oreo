@@ -1,3 +1,140 @@
+# B8000 H.264 硬解（MTK VCODEC / OMX）—— 维护手册与逆向记录（合并版）
+
+> 最后更新：2026-12-01
+>
+> 本文由 `device/lenovo/b8000/VIDEO.md`（维护手册）与
+> `b8000-work/VIDEO-DECODE.md`（逆向/移植记录）**合并**而成，原两个文件已删除。
+> - 第一部分：当前可用状态、部署、验证、回退（优先看）
+> - 第二部分：完整逆向与移植历史
+
+## 1. 使用的栈
+
+```
+MediaCodec / NuPlayer / Gallery
+  -> libstagefright (ACodec)
+  -> media.codec 服务 (OMXNodeInstance)
+  -> libstagefrighthw.so        (4.4 OMX plugin)
+  -> libMtkOmxCore.so
+  -> libMtkOmxVdec.so           (OMX.MTK.VIDEO.DECODER.AVC)
+  -> libvcodecdrv.so / libvcodec_oal / libvcodec_utility
+  -> /dev/Vcodec, /dev/devmap, /proc/M4U_device
+```
+
+`media_codecs.xml` 里 MTK AVC 必须排在 google include **之前**，否则
+NuPlayer 仍会选 `OMX.google.h264.decoder`。
+
+## 2. 当前部署
+
+`/system/lib`：
+
+| 文件 | md5 |
+|---|---|
+| `libstagefright.so` | `13a6ec10560db1c69aed7652b9b3cbbe` |
+| `libstagefright_omx.so` | `9b4f29c24b51a038488d61a3927511d1` |
+| `libui.so` | `8299fc483a4349d456ac06ec76b9ac7b` |
+
+`/system/etc`：
+
+| 文件 | md5 |
+|---|---|
+| `media_codecs.xml` | `8715f6044cb763c1853713801d7bb1a2` |
+| `init/b8000-media.rc` | `6317faaf653a788dafa315fef847ceae` |
+
+4.4 OMX/VCODEC blob 在 `/system/lib`：`libstagefrighthw.so`、
+`libMtkOmxCore.so`、`libMtkOmxVdec.so`、`libvcodecdrv.so`、
+`libvcodec_oal.so`、`libvcodec_utility.so`、`libion.so`、
+`libm4u.so`、`libbwc.so`、`libmp4enc_xa.ca7.so` 等；
+`/system/etc/mtk_omx_core.cfg` 已配置 AVC 组件。
+
+## 3. 设备节点
+
+`b8000-media.rc` 用 oneshot service 创建（8.1 init 没有 `mknod` 内建命令）：
+
+```
+service b8000-devnodes /system/bin/sh -c "mknod /dev/Vcodec c 160 0; chmod 0666 /dev/Vcodec; mknod /dev/devmap c 196 0; chmod 0666 /dev/devmap"
+```
+
+重启后检查：
+
+```sh
+ls -l /dev/Vcodec /dev/devmap      # crw-rw-rw- 160,0 / 196,0
+getprop init.svc.b8000-devnodes    # stopped（oneshot 已执行完）
+getprop init.svc.mediacodec        # running
+```
+
+`/proc/M4U_device` 由内核驱动创建，不要手工 mknod。
+
+## 4. 自测
+
+```sh
+# 只解码（ByteBuffer，不渲染）：720p 约 150 fps，1080p 约 50 fps
+adb shell 'cd /data/local/tmp; \
+  B8000_CODEC=OMX.MTK.VIDEO.DECODER.AVC \
+  ./codec -v /sdcard/test720s.mp4'
+
+# 完整渲染路径（de-tile + Surface）：720p ~53 fps，1080p ~43 fps
+# 注意：只加 -S 不加 -R 不会渲染，也就不会走 de-tile
+adb shell 'cd /data/local/tmp; \
+  B8000_CODEC=OMX.MTK.VIDEO.DECODER.AVC \
+  ./codec -v -S -R /data/local/tmp/mp4/test1080.mp4'
+
+# 能力声明（VLC 等应用走硬解的前提）
+adb shell '/data/local/tmp/capsprobe'
+
+# 真实显示
+adb shell 'am start -n com.android.gallery3d/com.android.gallery3d.app.MovieActivity \
+  -a android.intent.action.VIEW -d file:///sdcard/test720s.mp4 -t video/mp4'
+```
+
+`codec`/`b8000-*` 探针在 `/data/local/tmp`，不属于 system 镜像。
+
+## 5. 关键点（排错先看这里）
+
+1. **MTK 输出是 UFO tile**：Y 16x32；chroma 8x16 且**像素级 UV 交织**
+   （u,v,u,v…），不是普通 YV12。
+2. **输出端口解耦**：MTK AVC + Surface 时，`ACodec` 强制 ByteBuffer 输出
+   （`usingSwRenderer`），组件用 `OMX_AllocateBuffer` 分配自己的 ION
+   buffer；`SoftwareRenderer` 做 UFO -> YV12 并写进 Surface。
+   **绝不能原地改组件 buffer**：4.4 VDEC 把它当 DPB 参考帧，改了会
+   花屏/色块（详见本文第二部分 §13）。
+3. **ByteBuffer 模式要接受 `0x7F000001`**：`ACodec::setSupportedOutputFormat()`
+   把 MTK 私有格式当 legacy 格式，否则 configure 返回 `-ENODATA(-61)`。
+4. **VLC 等按能力筛选的应用**：`ACodec::queryCapabilities()` 给 MTK AVC
+   补 `COLOR_FormatSurface` 和 Baseline/Main/High profile，否则它们会
+   回退 libavcodec 软解（1080p 必卡）。用 `b8000-capsprobe` 核对。
+5. `media_codecs.xml` 把 MTK AVC 放在 include 之前，否则 NuPlayer/Gallery
+   会继续选 `OMX.google.h264.decoder`。
+6. 旧的 `useAndroidNativeBuffer` v1 / `nSliceHeight` / `0x33` cached usage
+   只对「把 Surface buffer 交给组件」的旧路径有意义；MTK AVC 现在不再
+   走那条路。
+
+## 6. 回退
+
+`b8000-work/backup/` 里有：
+
+- `libui.stock.so`
+- `libstagefright_omx.stock.so`
+- `libstagefright.fe72.so`（硬解可用、但无 UFO de-tile 的中间版本）
+
+回退时用 TWRP 写回 `/system/lib`，并把 `media_codecs.xml` 的 MTK 条目
+移回 include 之后（或换回原文件）。
+
+## 7. 已知限制
+
+- 所有 H.264 默认优先 MTK；10-bit/4K 等不支持的流需要播放器自己回退到
+  `OMX.google.h264.decoder`。
+- 1080p 渲染路径约 43 fps（de-tile 约 11ms）；30fps 片源有余量，60fps
+  片源不够。
+- UFO 布局、de-tile 和 uncached Surface 行为依赖 MTK 4.4 VDEC + gralloc，
+  换内核/gralloc 要重新核对。
+- 能力声明是补出来的，profile/level 以 1080p 为准。
+
+---
+
+# 第二部分：逆向与移植历史
+
+> 以下为原 `b8000-work/VIDEO-DECODE.md` 全文。
+
 # B8000 硬件视频解码（MTK VCODEC / OMX）逆向与移植
 
 > 2026-11-20。目标：H.264 硬解。

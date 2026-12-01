@@ -80,11 +80,52 @@ B8000-F scatter 关键项（`target_bin/MT6589_Android_scatter_emmc.txt`）：
 > 注意：B8000-H（3G）的 scatter 里 `ANDROID` 在 `0x10F80000`，与 B8000-F 不同，
 > 不要把两份 scatter 混用。
 
+### 2.1 `all1`/scatter 偏移 → eMMC 物理偏移（关键）
+
+`all1` 与 scatter 用的是**带 6 MiB `EMMC_BOOT` 头**的偏移，eMMC 上的真实物理
+偏移比它小 `0x600000`（6 MiB）。实测：`all1[0x600000]` 的 md5 与
+`eMMC[0x0]` 完全一致（`54ec88302fde7a8d6f065024427f9df8`）。
+
+**写回 eMMC 时必须用物理偏移**（不能用 all1/scatter 的偏移）：
+
+| 分区 | all1/scatter 偏移 | eMMC 物理偏移（写这里） |
+|---|---:|---:|
+| boot | `0x2780000` | **`0x2180000`** |
+| recovery | `0x2D80000` | `0x2780000` |
+| system (p5) | `0x4700000` | **`0x4100000`** |
+
+设备侧以 `sysfs` 为准（`/sys/block/mmcblk0/mmcblk0p5/start` 等）。本机实测
+p5=`0x4100000`、p6=`0x44100000`、p7=`0x4bf00000`，与 scatter 各减 `0x600000`
+后完全一致（**4.4 与 8.1 的分区布局一致**，之前误判为不一致是漏了这个偏移）。
+
+#### 把 4.4 的 system/boot 写回 eMMC（TWRP，2026-11-30 实测可启动、对焦正常）
+
+镜像放外置 SD（`/external_sd`）：`system44.img`（md5 `3db6aaf...`，1 GiB）、
+`boot44.img`（md5 `5bccd01f...`，6 MiB）。
+
+```sh
+# boot：eMMC 物理 0x2180000 / 512 = 68608
+dd if=/external_sd/boot44.img of=/dev/block/mmcblk0 \
+    bs=512 seek=68608 conv=notrunc
+# system：写到 system 分区 p5
+dd if=/external_sd/system44.img of=/dev/block/mmcblk0p5 bs=1M
+sync
+
+# 校验（必须一致，否则起不来）
+dd if=/dev/block/mmcblk0 bs=512 skip=68608 count=12288 | md5sum  # 5bccd01f...
+dd if=/dev/block/mmcblk0p5 bs=1M | md5sum                       # 3db6aaf...
+```
+
+> **踩过的坑**：早期从 all1 的 `0x4bf00000` 取 "system" 是**错误的偏移**——
+> 那不是 system 分区（system 在 `0x4700000`）。写进 p5 后 4.4 启动不了；
+> boot 也用了错误偏移。按上表用 eMMC 物理偏移 + 校验 md5，4.4 即可正常
+> 启动，**自动对焦正常**（见 `CAMERA-PORT.md` §9）。
+
 ---
 
 ## 3. 已经提取到文件的分区（2026-11-17）
 
-提取前已核对：本机**没有** 4.4.2 的分区文件。`WIFI-PORT.md` §3.2 里记录的
+提取前已核对：本机**没有** 4.4.2 的分区文件。`../device/lenovo/b8000/WIFI.md` 第二部分 §3.2 里记录的
 `/tmp/sys71.img`（当时只为取 `/etc/firmware`）已经不存在；`/tmp/opencode/stock-system.img`
 与 `stock44-system.img` 都是 4.2.2（见 §6）。
 
@@ -298,7 +339,7 @@ debugfs -R "dump -p /lib/libaudio.primary.default.so /tmp/x.so" \
 
 ## 9. 相关文档
 
-- `WIFI-PORT.md` §3 — 第一次使用该 dump 取 WiFi 固件（`0x4700000` 定位过程）
-- `AUDIO-PORT.md` — 音频移植（注意其中沿用“原厂 4.4”的旧称，实际 blob 为 4.2.2）
+- `../device/lenovo/b8000/WIFI.md` 第二部分 §3 — 第一次使用该 dump 取 WiFi 固件（`0x4700000` 定位过程）
+- `archive/audio/AUDIO-PORT.md` — 音频移植（注意其中沿用“原厂 4.4”的旧称，实际 blob 为 4.2.2）
 - `FLASH-RULES.md` — 刷机硬性规则（p5 只能在 TWRP 写）
 - `../FLASH-GUIDE.md` — 刷机速查

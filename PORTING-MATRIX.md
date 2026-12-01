@@ -29,7 +29,7 @@
 | `queueBuffer` | 0x64 | ✔ | ✔ |
 
 WSEGL 实际使用的正是 `+0x54` / `+0x58` / `+0x60`，以及 `incRef=+0x18` / `decRef=+0x1c`
-（见 `REV-WSEGL.md` §5）。**4.4 编译的指针槽位在 8.1 上全部正确。**
+（见 `archive/display-gpu/REV-WSEGL.md` §5）。**4.4 编译的指针槽位在 8.1 上全部正确。**
 
 ### 1.2 `ANativeWindowBuffer`（4.4 ↔ 8.1）
 

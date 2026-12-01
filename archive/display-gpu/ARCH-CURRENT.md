@@ -74,5 +74,5 @@ Gallery / MediaCodec / NuPlayer
   MTK HWC/OVL 直接扫描 UFO。
 - 性能：720p 69~80 fps，1080p 34~38 fps（`codec -S` 151 帧）。
 
-细节和排错见 `../device/lenovo/b8000/VIDEO.md`、
-`VIDEO-DECODE.md` §10–§12。
+细节和排错见 `../video/VIDEO.md`、
+`../video/VIDEO.md` 第二部分 §10–§12。

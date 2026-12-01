@@ -9,7 +9,7 @@
 |---|---|
 | 开机 / 显示 / 触摸 | ✅ |
 | PowerVR SGX544MP（4.4 blob） | ✅ |
-| WiFi（MT6628） | ✅ 固件/连接/DNS/校验/信号格全通；MAC 已固定且每设备唯一（首次开机用 eMMC CID 派生 10 字节 NVRAM，见 `WIFI-PORT.md` §13） |
+| WiFi（MT6628） | ✅ 固件/连接/DNS/校验/信号格全通；MAC 已固定且每设备唯一（首次开机用 eMMC CID 派生 10 字节 NVRAM，见 `../device/lenovo/b8000/WIFI.md` 第二部分 §十三） |
 | WiFi EINT 风暴 / 卡死 | ✅ 检测到假中断后自动降级 polling |
 | 蜂窝 / 电话（无 modem） | ✅ 源码级移除 `TeleService`/`MmsService`/`Telecom`，`ro.radio.noril=1`，声明无语音/短信；开机 `TelecomService` ANR 消失（见 `DEVICE-NOTES.md` §8） |
 | 图片渲染（Coil/hardware bitmap） | ✅ 已恢复 hardware bitmap；PVR `glTexSubImage2D` 逐行上传绕过 stride bug |
@@ -17,7 +17,7 @@
 | APKPure 导致 system_server abort | ✅ 软件位图取 GraphicBuffer 不再 fatal |
 | 低内存回收（LMK） | ✅ 改用内核 LMK，minfree/adj 生效 |
 | 竖屏 app 旋转 / 自动旋转 | ✅ 按 BMA056 横竖屏切换，强制切换 + 物理旋转均已验证 |
-| 光感（AL3320B） / 自动亮度 | ✅ 内核驱动已补齐（i2c 3-0x1c）；raw 随光照 0（遮挡）→ ~1000（强光）；overlay 已开自动亮度，`screen_brightness_mode=1` 后亮度随光照变化；暗光下限抬到 10 防闪（见 `SENSOR-PORT.md` §7-8） |
+| 光感（AL3320B） / 自动亮度 | ✅ 内核驱动已补齐（i2c 3-0x1c）；raw 随光照 0（遮挡）→ ~1000（强光）；overlay 已开自动亮度，`screen_brightness_mode=1` 后亮度随光照变化；暗光下限抬到 10 防闪（见 `../device/lenovo/b8000/SENSOR.md` 第二部分 §7-8） |
 | 意外重启 / 关机 | ✅ 内核 PVR ION panic 已修；WSEGL get trampoline 已禁用；电源键 3 分钟强制重启（Qwdt）已定位并在内核配置中关闭 |
 | 极端压测下 Watchdog | ⚠ 内存/IO thrash，正常使用未复现 |
 | 外置 microSD | ✅ vold 挂载 + 读写（含 superfloppy 卡） |
@@ -25,11 +25,11 @@
 | 关机充电（KPOC） | ✅ 源码已修（`mt_power_off` 用 kpoc reset + 内核导出 `androidboot.mode=charger`），待上机验证 |
 | 背光 / USB / adb | ✅ |
 | 音频 / 媒体播放 | ✅ 内核 ALSA 驱动 + tiny HAL；`tinyplay`、AudioFlinger、MediaPlayer（铃声/音乐）均已试听正常；蓝牙 A2DP 出声已验证 |
-| H.264 硬解（MTK OMX） | ✅ 4.4 `libMtkOmxVdec`/`libvcodecdrv` 全链路；输出端口 ByteBuffer 解耦 + `SoftwareRenderer` UFO->YV12（不再原地改 DPB），1080p 渲染 ~43 fps；Gallery seek / Moonlight / VLC 硬解均正常（见 `VIDEO-DECODE.md` §13） |
-| 蓝牙 | ✅ AOSP 8.1 栈 + `libbt-vendor`；BT ON、WiFi+BT 共存、A2DP 出声均已上机验证（见 `BLUETOOTH-PORT.md` §9） |
-| 传感器（BMA056 加速度） | ✅ 加速度/磁力/光感已上报；自动旋转可用（见 `SENSOR-PORT.md`、`GPU-ROTATION-RE.md` §9） |
-| 振动（MT6320 PMIC） | ✅ 框架 → HIDL `android.hardware.vibrator@1.0` → legacy HAL → `/sys/class/timed_output/vibrator/enable` 全链路；`cmd vibrator` 和应用振动可用（见 `VIBRATOR-PORT.md`） |
-| 摄像头（后置 A5142） | 🚧 内核/节点已就绪；4.4 HAL 独立进程 PoC 已通过（`cameras=1`、`open(0)`），待 8.1 HAL1 桥（见 `CAMERA-PORT.md`、`poc/camera44/`） |
+| H.264 硬解（MTK OMX） | ✅ 4.4 `libMtkOmxVdec`/`libvcodecdrv` 全链路；输出端口 ByteBuffer 解耦 + `SoftwareRenderer` UFO->YV12（不再原地改 DPB），1080p 渲染 ~43 fps；Gallery seek / Moonlight / VLC 硬解均正常（见 `archive/video/VIDEO.md` 第二部分 §13） |
+| 蓝牙 | ✅ AOSP 8.1 栈 + `libbt-vendor`；BT ON、WiFi+BT 共存、A2DP 出声均已上机验证（见 `archive/bluetooth/BLUETOOTH-PORT.md` §9） |
+| 传感器（BMA056 加速度） | ✅ 加速度/磁力/光感已上报；自动旋转可用（见 `../device/lenovo/b8000/SENSOR.md`、`archive/display-gpu/GPU-ROTATION-RE.md` §9） |
+| 振动（MT6320 PMIC） | ✅ 框架 → HIDL `android.hardware.vibrator@1.0` → legacy HAL → `/sys/class/timed_output/vibrator/enable` 全链路；`cmd vibrator` 和应用振动可用（见 `../device/lenovo/b8000/VIBRATOR.md`） |
+| 摄像头（后置 A5142） | 🚧 内核/节点就绪；HAL1 桥已能枚举+单张拍照，但连续 preview 会崩 MTK HAL；2026-11-25 已整体回滚，见 `CAMERA-PORT.md` §7、`poc/camera44/ROLLBACK.md` |
 | GPS / FM | 未做 |
 
 > **Git 规则**：只允许本地 `commit`；**禁止 `git push` / `repo upload` /
@@ -37,35 +37,50 @@
 
 WiFi 最终 `system.img`：md5 `dc6446af92376c28942c239849ef3d3f`。
 
+## 2026-12-01 实机只读核对
+
+设备当前状态（只读 `adb shell` + 主机 `debugfs`，未做任何修改）：
+
+| 项 | 实测 |
+|---|---|
+| build | `8.1.0`，`Lenovo/aosp_b8000/b8000:8.1.0/OC/aa11251209:userdebug/test-keys` |
+| WiFi | `wlan0 00:08:22:77:bd:18`、`Wi-Fi is enabled`、`wlan.driver.status=ok`、HAL `CapEff=0x3000`、`153/190` 在；`ping` 网关/外网 0% 丢包 |
+| 硬解库 | `libstagefright 13a6ec10`、`libstagefright_omx 9b4f29c2`、`libui 8299fc48`、`libandroid_runtime f315aff1`、`media_codecs.xml 8715f604`、`b8000-media.rc 6317faaf` 与基线一致；**`libhwui` 实机 `31db22b3`**（镜像构建值 `f91094bb`，旧文档 `62ad0b64` 已更正） |
+| 传感器 | AL3320B `3-001c`（`als_raw` 可读）、BMA255 `3-0011`、BMM050 `3-0013`；`/dev/input/event*` 存在 |
+| 振动 | `/sys/class/timed_output/vibrator/enable`、HIDL `vibrator-1-0` running |
+| 音频 | `/dev/snd/*`、`audio-hal-2-0` / `audioserver` running |
+| 蓝牙 | `/dev/stpbt`、`persist.bluetooth.bdaddr=00:08:22:9a:aa:fd` |
+| 相机 | `/dev/FM50AF`、`/dev/camera-isp`、`/dev/CAM_CAL_DRV` 权限正常 |
+| 存储 | 外置 SD 已挂载（vfat） |
+
 ## 关键文档
+
+### 活跃 / 维护手册
 
 | 文档 | 内容 |
 |---|---|
-| `../device/lenovo/b8000/WIFI.md` | **WiFi 维护手册（最终版，优先看这个）** |
+| `../device/lenovo/b8000/WIFI.md` | **WiFi 维护手册 + 移植历史（合并版）** |
+| `../device/lenovo/b8000/SENSOR.md` | 传感器（BMA056/BMM056/AL3320B）维护 + 移植记录（合并版） |
+| `../device/lenovo/b8000/VIBRATOR.md` | 振动（MT6320 PMIC）维护 + 移植记录（合并版） |
 | `../device/lenovo/b8000/STORAGE.md` | 外置 microSD / USB OTG 挂载说明 |
-| `WIFI-PORT.md` | WiFi 完整排查过程 + 本次回归/修复记录 |
-| `STATUS-PVR-8.1.md` | PVR/显示栈成果固化 |
-| `SUCCESS-WINDOW-PATH.md` | PVR 窗口路径长文 |
-| `AUDIO-PORT.md` | 音频最终方案：ALSA 驱动 + tiny HAL + legacy policy（含 4.4 实验回顾） |
+| `CAMERA-PORT.md` | 后置 A5142 移植调查（进行中，见 §7 / `poc/camera44/`） |
 | `FIRMWARE.md` | **原厂固件索引：4.2.2 工厂包 / 4.4.2 eMMC dump（all1）的偏移、提取记录、md5** |
-| `SF-CRASH-PROBE.md` | SurfaceFlinger 崩溃探针（libcrashpc）的构建、安装、日志与恢复 |
-| `BLUETOOTH-PORT.md` | MT6628 蓝牙：AOSP 8.1 HAL + `libbt-vendor`(/dev/stpbt, H4) 的移植记录 |
-| `BT-INIT-REVERSE.md` | **原厂 4.4.2 `libbluetooth_mtk.so` 逆向：19 条 HCI VS 初始化命令、NVRAM 结构、事件/超时** |
-| `SENSOR-PORT.md` | BMA056/BMM056/AL3320x 传感器移植、数据 ABI、HIDL wrapper、旋转崩溃分析 |
-| `VIBRATOR-PORT.md` | MT6320 PMIC 振动移植：VibratorService → HIDL → legacy HAL、manifest、SELinux 标签、验证 |
-| `CAMERA-PORT.md` | 后置 A5142 移植调查：内核节点、4.4.2 HAL 依赖、8.1 ABI 不兼容、桥接路线 |
-| `../device/lenovo/b8000/VIBRATOR.md` | 振动维护手册：部署、标签、验证、回滚 |
-| `VIDEO-DECODE.md` | **H.264 硬解：4.4 OMX/VCODEC 栈、M4U/devmap、fd 克隆、v1 native buffer、buffer 数对齐、UFO de-tile** |
-| `../device/lenovo/b8000/VIDEO.md` | H.264 硬解维护手册：部署 md5、init service、自测、回退、已知限制 |
-| `GPU-ROTATION-RE.md` | **自动旋转崩溃离线逆向：WSEGL 记录/9 重试/Delete-Create 握手、hwui fatal 路径、探针与下一步** |
-| `POWERKEY-HANG.md` | 充电/按电源键后 Qwdt 复位：AEE 电源键假死检测误触发与修复 |
-| `CHARGER-KPOC.md` | 关机充电（KPOC）：关机后插充电器却启动 Android 的两个断点与修复 |
 | `FLASH-RULES.md` | **刷机硬性规则：禁止在 Android 运行时写 p5；大文件只用 MTP** |
-| `GPU-PORTING.md` / `GPU-REVERSING.md` | GPU 移植与逆向（在 `../`） |
-| `ARCH-CURRENT.md` | 当前显示架构 |
+| `DEVICE-NOTES.md` | 设备操作规则、无蜂窝配置等 |
 | `PORTING-MATRIX.md` | 功能矩阵 |
-| `DEVICE-NOTES.md` | 设备硬件笔记 |
 | `REFERENCE-ME173X.md` | 同代 MTK 平板参考 |
+
+### 已结束项目（`archive/`，只作查阅）
+
+| 目录/文档 | 内容 |
+|---|---|
+| `archive/display-gpu/` | GPU/显示/旋转：`ARCH-CURRENT`、`STATUS-PVR-8.1`、`SUCCESS-WINDOW-PATH`、`GPU-ROTATION-RE`、`REV-WSEGL`、`CRASH-ANALYSIS`、`SF-CRASH-PROBE`、`runbook-window-probe` |
+| `archive/video/VIDEO.md` | **H.264 硬解（维护 + 逆向合并版）** |
+| `archive/audio/AUDIO-PORT.md` | 音频：ALSA 驱动 + tiny HAL + legacy policy |
+| `archive/bluetooth/` | `BLUETOOTH-PORT`（AOSP 8.1 栈 + `libbt-vendor`）、`BT-INIT-REVERSE`（4.4 逆向） |
+| `archive/power/` | `POWERKEY-HANG`（Qwdt）、`CHARGER-KPOC`、`KERNEL-FIX-20261106` |
+| `archive/misc/NEXT-DEVICE-ROUND.md` | 旧计划 |
+| `GPU-PORTING.md` / `GPU-REVERSING.md`（在 `../`） | GPU 移植与逆向 |
 
 ## 编译 / 刷机（速查）
 

@@ -238,7 +238,7 @@ adb shell rm -f /data/local/tmp/b8000.debug
 
 ## 十、2026-11-10：WiFi 功能闭环 + 壁纸开机丢失（bug #15/16）
 
-### WiFi（详见 WIFI-PORT.md 第七节；最终维护手册见 `../device/lenovo/b8000/WIFI.md`）
+### WiFi（详见 `../../../device/lenovo/b8000/WIFI.md` 第二部分第七节）
 
 四个卡点依次解决后，**WiFi 开关 / 连接 / DHCP / DNS / 外网 / 状态栏图标全部打通**：
 
@@ -250,7 +250,7 @@ adb shell rm -f /data/local/tmp/b8000.debug
 > 2026-11-14 后续又修了：重建镜像丢固件/manifest、`b8000_wpa`
 > 服务名与 seclabel 回归、大陆连通性探测 URL、MTK 驱动
 > `RATE_INFO_BITRATE` 导致 RSSI=-127/无信号格。详见
-> `WIFI-PORT.md` 第八~十节。
+> `../../../device/lenovo/b8000/WIFI.md` 第二部分第八~十节。
 
 ### bug #15：替换 daemon 二进制后必须修 SELinux 标签
 
