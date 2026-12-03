@@ -15,7 +15,8 @@
   见 §7 / §11。
 - **耳机 / ACCDET 可用**：3 段耳机、SN2145B 静音切换，见 §7 / §11。
 - **MediaPlayer 播放（铃声/音乐）也可用**：需要额外修好 media 栈，见 §6。
-- 不支持蓝牙 / FM。
+- 蓝牙 A2DP 已能用（AOSP 8.1 BT 栈 + `libbt-vendor`，见
+  `../bluetooth/BLUETOOTH-PORT.md` §9）；FM 未做。
 
 ## 1. 路线选择：为什么不用原厂 4.4 HAL
 

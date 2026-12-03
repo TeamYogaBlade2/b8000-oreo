@@ -104,6 +104,7 @@
 5. **`gpu-off.sh` 会连带删掉 shim HWC**，必须手动放回。
 6. **`adb push` 超过约 1MB 会打死 adbd**，必须 `split -b 100000` 分片 + `cat` 合并。
 7. **`adb remount` 有时会触发重启**，改用 `mount -o rw,remount /system`。
+   （2026-11-16 起 /system 只能走 TWRP；这条只作历史。）
 8. **锁屏看起来和黑屏一模一样**（锁屏壁纸是黑的），且锁屏会让 SystemUI 的
    StatusBar 窗口全屏 + 持有焦点，吃掉所有触摸。判断「卡死」前先看
    `dumpsys input | grep FocusedWindow`。

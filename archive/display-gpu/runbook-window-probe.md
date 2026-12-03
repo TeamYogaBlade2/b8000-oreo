@@ -37,6 +37,9 @@ ls -l out/target/product/b8000/system/lib/libgui.so
 
 ## 3. 部署（含 SELinux label）
 
+> **历史命令**：2026-11-16 起 /system 改动必须走 TWRP，不要用下面的
+> `remount,rw` + push；见 `b8000-work/FLASH-RULES.md`。
+
 ```sh
 adb root; adb remount || adb shell "mount -o remount,rw /system"
 # 先记录原 label 和备份

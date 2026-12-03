@@ -1,20 +1,90 @@
-# B8000 后置摄像头移植调查（2026-11-25）
+# B8000 后置摄像头移植（HAL1 桥）—— 维护手册与历史记录
 
-> 结论先说：内核和 sensor 驱动是齐的，但原厂 4.4.2 camera HAL 是 HAL3
-> blob，深度依赖 4.4 的 framework 库，不能直接塞进 8.1 的 camera
-> provider。真正可走的路只有“4.4.2 HAL 独立进程 + 8.1 HAL1 桥”，
-> 这是一个大工程，未完成。
+> 最后更新：2026-12-03
+>
+> **当前状态：相机已可用。** 8.1 provider 2.4 + HAL1 桥 + 按需 fork 的
+> 4.4 HAL 宿主，预览、拍照（2560×1920 JPEG）、触控对焦都已实机验证；
+> 只有 Camera1 API。**录像未实现**（桥的 recording 回调是空桩，且缺
+> `/system/etc/media_profiles.xml`），见 §0.1。
+>
+> 文中 §7.6、§8.7–§8.9 和 `poc/camera44/ROLLBACK.md` 是 2026-11-25 的
+> 回滚历史，已被 §9–§15 取代，**不要当成现状**。
+>
+> 背景：内核和 sensor 驱动是齐的，但原厂 4.4.2 camera HAL 是 HAL3 blob，
+> 深度依赖 4.4 的 framework 库，不能直接塞进 8.1 的 camera provider；
+> 真正可走的路只有「4.4.2 HAL 独立进程 + 8.1 HAL1 桥」。
 
-## 0. 当前状态
+## 0. 当前状态（2026-12-03 实机）
 
 | 项目 | 状态 |
 |---|---|
 | 内核 camera/ISP/imgsensor 驱动 | ✅ 已内置（A5142 + ov9760 + CAM_CAL） |
 | 设备节点 | ✅ `/dev/kd_camera_hw*`、`/dev/camera-*`、`/dev/CAM_CAL_DRV`、`/dev/FM50AF` |
 | 节点权限 | ✅ `b8000-camera.rc` 设成 `system:camera 0660` |
-| 8.1 camera provider | 🚧 AOSP 源码可编译，但未加入构建（桥未完成） |
-| 4.4.2 camera HAL | ✅ 独立进程 PoC：`dlopen`/枚举 `cameras=1`/`open(0)` 全部成功 |
-| 8.1 应用拍照/预览 | 🚧 需要 HAL1 桥（PoC 已验证 HAL 可用） |
+| 8.1 camera provider 2.4 + HAL1 桥 | ✅ 已部署并运行 |
+| 应用预览 | ✅ Camera App 取景正常（2026-12-03 截图） |
+| 应用拍照 | ✅ 2560×1920 JPEG（2026-12-03 实拍 `IMG_20261203_173431.jpg`，679675 B） |
+| 触控对焦 | ✅ 2026-12-02 修好内核 FM50AF（详见 §15） |
+| 录像 | ❌ 未实现（见 §0.1） |
+| Camera2 API | ❌ 设备是 HAL1，只有 Camera1 API |
+
+部署文件（2026-12-03 实机 md5）：
+
+```
+/system/vendor/bin/hw/android.hardware.camera.provider@2.4-service  be515893690568db036731f2b68ab1f8
+/system/vendor/lib/hw/android.hardware.camera.provider@2.4-impl.so   4d9b71ad13c5c65bce64d3eb8eabf3dd
+/system/vendor/lib/hw/camera.default.so                              b449b470d3eaf44c982d83b037ec9b7e   (HAL1 proxy)
+/system/vendor/lib/camera.device@1.0-impl.so                         5e9fe7cf947a9231cbd917328eabd07c
+/system/vendor/lib/camera.device@3.2-impl.so                         e20c17ea3dd9d4340d52018401080a90
+/system/vendor/lib/camera.device@3.3-impl.so                         d77054eab7bdaf2b383ca774dcf7a4ef
+/system/vendor/bin/camera44_host                                      6f06fd5d80b7d12cd28e3bcc84f0a1e4
+/system/etc/init/camera-provider-2-4.rc
+/system/vendor/manifest.xml                                          + ICameraProvider/legacy/0
+/data/cam44/                                                         4.4 依赖闭包 + camera.default.so（真 HAL）
+```
+
+注意：`/data/cam44/camera44_host`（`5ca4d9c5…`）和
+`/data/cam44/camera_proxy.so`（`1f4f53a4…`）是早期拷贝，**当前不使用**。
+运行时用的是 `/system/vendor/bin/camera44_host`（proxy 里写死
+`/vendor/bin/camera44_host`）和 `/system/vendor/lib/hw/camera.default.so`。
+
+### 0.1 录像现状（2026-12-03）
+
+**已验证：**
+
+- Camera App 能进入录像模式，取景正常（2026-12-03 截图）；
+- 点一次录制键后 `/sdcard/DCIM/Camera` 没有新增 mp4，进程没有崩溃
+  （只做过一次观察，尚未进一步定位是 MediaRecorder 还是 HAL）。
+
+**代码事实：**
+
+- `poc/camera44/bridge/camera_proxy.c` 的 `px_start_recording()` 直接
+  `return 0`，`px_stop_recording()` / `px_recording_enabled()` /
+  `px_release_recording_frame()` 都是空操作，**没有 RPC 到 host**；
+  也就是 MTK HAL 的 `start_recording` 从来没被调用过。
+- 视频帧的数据通路其实已经具备：`camera44_host.c` 已经把 4.4 HAL 的
+  timestamped data callback 接上了（`host_data_ts()` → `EVT_DATA_TS` →
+  proxy → `g_data_ts_cb`），proxy 侧也会用 `g_get_memory()` 分配并转发。
+- `/system/etc/media_profiles.xml`、`/vendor/etc/media_profiles.xml`
+  都不存在；8.1 的 `MediaProfiles` 只读 `/system|/vendor|/odm/etc`，
+  所以 `CamcorderProfile` / `MediaRecorder.setProfile()` 拿不到参数。
+
+**要做的事（按依赖顺序）：**
+
+1. 加 `media_profiles.xml`（先给 640×480 / 720p H.264 + AAC 即可）；
+2. proxy 加 `CMD_START_RECORDING`/`CMD_STOP_RECORDING` 等 RPC，host 侧
+   调用 MTK HAL 的 `start_recording`/`stop_recording`；
+3. 处理视频帧内存生命周期：host 的 `host_get_memory()` 每次调用都
+   `malloc`（HAL 可能每帧要一次），而 `host_mem_release()` **故意不
+   free**（原因见 §7.4/§7.5 的堆损坏）。拍照/JPEG 量小可以泄漏，录像
+   30fps 会把内存吃光，需要给视频帧做 buffer 池或安全释放；
+4. 上机验证：录一个小文件、检查 host 的
+   `/data/local/tmp/frame_<type>.bin` dump（>1024 B 的 data 回调都会落盘，
+   视频帧对应 `frame_00000020.bin`）、确认文件能播放。
+
+**未验证：** MTK 4.4 HAL 在桥里的 video 通路是否稳定（preview 和 still
+都不走这条 data callback）。本机 logd 起不来，调试要靠 host 的
+`frame_*.bin`、`strace` 和临时文件日志。
 
 ## 1. 内核侧
 
@@ -173,7 +243,10 @@ tpipe + 3A + buffer 管线；工作量比“4.4 HAL 独立进程 + 桥”更大�
 
 因此**同进程加载不可行**。
 
-## 4. 可行路线（未实施）
+## 4. 可行路线（路线 A 已实施）
+
+> 这一节是 2026-11-25 的方案分析。**路线 A 已经实现并部署**
+> （provider 2.4 + HAL1 proxy + 独立 host，见 §0/§6–§7），下面保留原文。
 
 ### 路线 A：4.4.2 HAL 独立进程 + 8.1 HAL1 桥（唯一现实路线）
 
@@ -205,9 +278,10 @@ ISP），要写 V4L2 桥等于重写内核 camera 驱动，工作量更大。
 - `device/lenovo/b8000/rootdir/b8000-camera.rc`：
   按原厂 4.4 `init.rc` 把 camera 节点设成 `system:camera 0660`；
 - `device.mk` 复制该 rc；
-- 8.1 camera provider 已验证可编译
-  （`android.hardware.camera.provider@2.4-service`），但在有可用 HAL
-  之前**不加入构建**，避免 init 重启循环；
+- 8.1 camera provider 2.4 已验证可编译。**当前没有进 `device.mk` 的
+  构建**，设备上是按 §7.3 用 TWRP 手工部署的（已在运行，见 §0）。
+  注意：重新刷 `system.img` 会丢掉这些相机文件，需要重新部署；`/data/cam44`
+  在 /data，刷 system 不受影响，但恢复出厂/格式化 data 会没。
 - `USE_CAMERA_STUB` 在 8.1 里已经不起作用（provider/HAL 分离），
   保留它只是历史遗留。
 
@@ -414,7 +488,11 @@ PC 正好落在 `0xddeeaadc` —— **MTK 自己的 drvb 堆校验被触发**，
 release 后继续使用。已把它改成"只记录、不释放"（泄漏可接受），
 但**还没验证**（改完这次设备又卡了，随后整体回滚）。
 
-### 7.6 当前状态（2026-11-25 收尾）
+### 7.6 当前状态（2026-11-25 收尾）【历史】
+
+> **历史状态（2026-11-25）**：下面是当时的回滚收尾。设备后来重新部署了
+> 相机桥，并在 2026-12-02 修好对焦（§15）；**当前状态见 §0**，不要按本节
+> 判断设备有没有相机。
 
 - **设备已完全回滚到移植前**：`/system` 无相机文件、`manifest.xml` 原始
   （md5 `e686a22d540e8c417e8f592bce32d7fd`）、`/data/cam44`、
@@ -607,7 +685,10 @@ buffer 用哪个 gralloc 分配、哪个 gralloc 执行 `perform(getIonFd/getMVA
 上机后拦截日志没出现、预览仍 0 帧 —— 说明 8.1 linker 下这个跨 so 符号
 拦截不可靠（或 MTK 走的是别的路径）。此路暂时搁置。
 
-### 8.7 上机现状与判断（2026-11-26）
+### 8.7 上机现状与判断（2026-11-26）【历史】
+
+> **历史状态（2026-11-26）**：本节记录的「preview 不出帧」后来已经解决，
+> 当前相机 App 预览/拍照/对焦都正常（§0）。下面保留为排查过程的记录。
 
 wnd_test（/data-only，带假窗口）的最新结果：
 

@@ -142,3 +142,14 @@ cat /proc/boot_mode
   md5 `1c9cbda3ade7308c4a8a57619434cc8b`
 
 刷机仍按约定走 TWRP 刷 boot/system，不在 Android 运行时写 `mmcblk0p5`。
+
+## 7. 当前状态（2026-12-03）
+
+- 修复已在源码里：`mediatek/custom/blade10/kernel/core/src/board.c` 的
+  `mt_power_off` 会 `rtc_mark_kpoc()`，充电器仍在时
+  `arch_reset(0, "kpoc")`；
+- 当前设备内核是 2026-12-02 构建（`3.4.67 #1 SMP PREEMPT Wed Dec 2
+  19:47:36`），来自同一棵树，按源码应当包含该修复；
+- **仍未做关机充电实测**（需要关机、插充电器，观察是否停在充电界面），
+  `b8000-work/README.md` 把它标为「未实测」；
+- 本文 §6 的 `boot-b8000-kpoc.img` 是当时的构建，不是当前设备的 boot。

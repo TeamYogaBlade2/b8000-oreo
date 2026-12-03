@@ -3,7 +3,7 @@
 设备：Lenovo YOGA Tablet 10 B8000-F（MT8389/MT6589，blade10 主板）
 基线：AOSP 8.1.0_r81 + Android Go
 
-## 当前状态（2026-11-25）
+## 当前状态（2026-12-03 实机核对）
 
 | 子系统 | 状态 |
 |---|---|
@@ -21,17 +21,17 @@
 | 意外重启 / 关机 | ✅ 内核 PVR ION panic 已修；WSEGL get trampoline 已禁用；电源键 3 分钟强制重启（Qwdt）已定位并在内核配置中关闭 |
 | 极端压测下 Watchdog | ⚠ 内存/IO thrash，正常使用未复现 |
 | 外置 microSD | ✅ vold 挂载 + 读写（含 superfloppy 卡） |
-| USB OTG U 盘 | 🚧 待验证 |
-| 关机充电（KPOC） | ✅ 源码已修（`mt_power_off` 用 kpoc reset + 内核导出 `androidboot.mode=charger`），待上机验证 |
+| USB OTG U 盘 | 🟡 内核 OTG/HDRC 已开（运行时 `/sys/bus/usb/devices/usb1` 存在）；`/fstab.mt6589` 还没有 `usbdisk` 条目，未接 U 盘实测（见 `../device/lenovo/b8000/STORAGE.md` §6） |
+| 关机充电（KPOC） | 🟡 内核修复已在源码里（`mediatek/custom/blade10/kernel/core/src/board.c` 的 `mt_power_off`：`rtc_mark_kpoc()` + `arch_reset(0,"kpoc")`），当前 12-02 内核对应当包含；**未做关机充电实测**（见 `archive/power/CHARGER-KPOC.md`） |
 | 背光 / USB / adb | ✅ |
 | 音频 / 媒体播放 | ✅ 内核 ALSA 驱动 + tiny HAL；`tinyplay`、AudioFlinger、MediaPlayer（铃声/音乐）均已试听正常；蓝牙 A2DP 出声已验证 |
 | H.264 硬解（MTK OMX） | ✅ 4.4 `libMtkOmxVdec`/`libvcodecdrv` 全链路；输出端口 ByteBuffer 解耦 + `SoftwareRenderer` UFO->YV12（不再原地改 DPB），1080p 渲染 ~43 fps；Gallery seek / Moonlight / VLC 硬解均正常（见 `archive/video/VIDEO.md` 第二部分 §13） |
 | 蓝牙 | ✅ AOSP 8.1 栈 + `libbt-vendor`；BT ON、WiFi+BT 共存、A2DP 出声均已上机验证（见 `archive/bluetooth/BLUETOOTH-PORT.md` §9） |
 | 传感器（BMA056 加速度） | ✅ 加速度/磁力/光感已上报；自动旋转可用（见 `../device/lenovo/b8000/SENSOR.md`、`archive/display-gpu/GPU-ROTATION-RE.md` §9） |
 | 振动（MT6320 PMIC） | ✅ 框架 → HIDL `android.hardware.vibrator@1.0` → legacy HAL → `/sys/class/timed_output/vibrator/enable` 全链路；`cmd vibrator` 和应用振动可用（见 `../device/lenovo/b8000/VIBRATOR.md`） |
-| 摄像头（后置 A5142） | 🚧 内核/节点就绪；HAL1 桥已能枚举+单张拍照，但连续 preview 会崩 MTK HAL；2026-11-25 已整体回滚，见 `CAMERA-PORT.md` §7、`poc/camera44/ROLLBACK.md` |
+| 摄像头（后置 A5142） | ✅ 8.1 provider 2.4 + HAL1 桥（4.4 HAL 独立进程）：预览、2560×1920 拍照、触控对焦均已实机验证；仅 Camera1 API。**录像未实现**（桥的 recording 回调是空桩 + 缺 `media_profiles.xml`），见 `CAMERA-PORT.md` §0/§0.1 |
 | GPS（MT6628） | ✅ 4.4 `gps.default.so` + `mnld`/`libmnlp` 走 8.1 gnss passthrough；框架链路验证通过，室外可搜星定位。AGPS 暂停（`../device/lenovo/b8000/GPS.md` §11） |
-| FM | 未做 |
+| FM | 未做。内核编译了 `CONFIG_MTK_FM=y`，但当前没有 `/dev/fm`、8.1 也没有 FM HAL/App（见 `../device/lenovo/b8000/WIFI.md` 的 combo 说明） |
 
 > **Git 规则**：只允许本地 `commit`；**禁止 `git push` / `repo upload` /
 > 任何远端写操作**。需要备份时用本地 branch/tag。
@@ -64,11 +64,11 @@ WiFi 最终 `system.img`：md5 `dc6446af92376c28942c239849ef3d3f`。
 | `../device/lenovo/b8000/SENSOR.md` | 传感器（BMA056/BMM056/AL3320B）维护 + 移植记录（合并版） |
 | `../device/lenovo/b8000/VIBRATOR.md` | 振动（MT6320 PMIC）维护 + 移植记录（合并版） |
 | `../device/lenovo/b8000/STORAGE.md` | 外置 microSD / USB OTG 挂载说明 |
-| `CAMERA-PORT.md` | 后置 A5142 移植调查（进行中，见 §7 / `poc/camera44/`） |
+| `CAMERA-PORT.md` | 后置 A5142 移植维护手册（**当前状态见 §0**；§7.6/§8.7–§8.9 为 2026-11-25/26 的回滚历史，已被 §9–§15 取代） |
 | `FIRMWARE.md` | **原厂固件索引：4.2.2 工厂包 / 4.4.2 eMMC dump（all1）的偏移、提取记录、md5** |
 | `FLASH-RULES.md` | **刷机硬性规则：禁止在 Android 运行时写 p5；大文件只用 MTP** |
 | `DEVICE-NOTES.md` | 设备操作规则、无蜂窝配置等 |
-| `PORTING-MATRIX.md` | 功能矩阵 |
+| `PORTING-MATRIX.md` | PVR/窗口路径的历史分析（2026-11-06，GPU 已打通，见 `archive/display-gpu/`） |
 | `REFERENCE-ME173X.md` | 同代 MTK 平板参考 |
 
 ### 已结束项目（`archive/`，只作查阅）
@@ -81,7 +81,7 @@ WiFi 最终 `system.img`：md5 `dc6446af92376c28942c239849ef3d3f`。
 | `archive/bluetooth/` | `BLUETOOTH-PORT`（AOSP 8.1 栈 + `libbt-vendor`）、`BT-INIT-REVERSE`（4.4 逆向） |
 | `archive/power/` | `POWERKEY-HANG`（Qwdt）、`CHARGER-KPOC`、`KERNEL-FIX-20261106` |
 | `archive/misc/NEXT-DEVICE-ROUND.md` | 旧计划 |
-| `GPU-PORTING.md` / `GPU-REVERSING.md`（在 `../`） | GPU 移植与逆向 |
+| `GPU-PORTING.md` / `GPU-REVERSING.md`（在 `../`） | GPU 移植总结与 blob 逆向（历史记录；现状见 `archive/display-gpu/STATUS-PVR-8.1.md`） |
 
 ## 编译 / 刷机（速查）
 

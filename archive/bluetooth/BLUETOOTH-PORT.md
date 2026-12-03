@@ -108,7 +108,13 @@ out/target/product/b8000/system/vendor/bin/hw/android.hardware.bluetooth@1.0-ser
 - `rootdir/manifest.xml`：增加 BT HAL 的 VINTF 声明（否则框架会判定
   “Vendor HAL not supported”）。
 
-## 5. 首次上电验证（待做）
+## 5. 首次上电验证（历史步骤）
+
+> **状态**：BT 已在 §7/§9 实测可用（BT ON、WiFi+BT 共存、A2DP 出声）；
+> 本节保留首次部署时的命令。
+
+> **历史命令**：2026-11-16 起 /system 改动必须走 TWRP，不要用下面的
+> `remount,rw` + push；见 `b8000-work/FLASH-RULES.md`。
 
 设备接 USB 后：
 

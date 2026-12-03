@@ -1,5 +1,10 @@
 # 当前 GPU/显示架构（2026-11-07，由另一 session 提供，本 session 仅记录）
 
+> **历史文档**：这里的「当前」指 2026-11-07 那天的混合方案（部分 App 走
+> PVR pbuffer + glReadPixels）。后来统一为 4.4 PVR blob + 最小 HWC1，
+> 见 `STATUS-PVR-8.1.md` / `SUCCESS-WINDOW-PATH.md`；设备现状以
+> `b8000-work/README.md` 为准。
+
 ```
 App (HWUI)
  ├─ wrap.* 的 App（settings/launcher/systemui）

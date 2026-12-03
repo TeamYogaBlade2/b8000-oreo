@@ -77,11 +77,21 @@ camera44-host        (本目录 camera44_host.c，私有 4.4 库环境)
 第一次 `open()` 时 fork/exec 它（带 `LD_LIBRARY_PATH/LD_PRELOAD`），
 宿主 `main()` 立刻 `unsetenv` 这两个变量（避免污染 crash_dump32）。
 
-## 当前状态（2026-11-25）
+## 当前状态（2026-12-03）
 
-**没有部署**，设备已回滚。已验证：枚举 1 台、手工 `take_picture` 出
-2560×1920 JPEG。未解决：provider 路径下连续 preview 会崩 MTK HAL
-（`libcamalgo` 的 drvb 堆校验，怀疑 `camera_memory_t::release` 语义）。
+**已部署并可用**：provider 2.4 + 本 proxy + `/system/vendor/bin/camera44_host`
++ `/data/cam44` 的 4.4 闭包。Camera App 的预览、2560×1920 拍照、触控对焦
+都正常（见 `../../../CAMERA-PORT.md` §0）。
+
+**录像未实现**：本 proxy 的 `start_recording` / `stop_recording` /
+`recording_enabled` / `release_recording_frame` 仍是空桩（没有 RPC 到
+host），系统里也缺 `/system/etc/media_profiles.xml`。视频帧的 timestamped
+data 通路其实已经接好（host `host_data_ts()` → `EVT_DATA_TS` →
+`g_data_ts_cb`），补录像主要是补 RPC、profile 和帧内存回收，详见
+`../../../CAMERA-PORT.md` §0.1。
+
+> 2026-11-25 的历史状态是「未部署、设备已回滚」，那一轮的记录见
+> `../ROLLBACK.md`，不要当成现状。
 
 ## 测试
 
