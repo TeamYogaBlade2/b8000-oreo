@@ -1,0 +1,93 @@
+# 摄像头桥（4.4.2 MTK HAL → 8.1 HAL1 proxy）
+
+设备：Lenovo B8000-F（MT6589），8.1 系统里跑原厂 4.4.2 的 camera HAL。
+
+```
+Camera1 应用 / cameraserver (8.1)
+        │  ICameraDevice (HIDL 1.0)
+        ▼
+camera-provider-2-4  (8.1, /system/vendor/bin/hw)
+        │  hw_get_module("camera") → HAL1
+        ▼
+camera.default.so    (本目录 camera_proxy.c，HAL1 proxy，module_api_version=1.0)
+        │  抽象 Unix socket @camera44（控制 + 事件两条连接）
+        ▼
+camera44-host        (本目录 camera44_host.c，私有 4.4 库环境)
+        │  dlopen /data/cam44/camera.default.so（原厂 HAL）
+        ▼
+原厂 MTK 4.4.2 HAL：libcam.device1 → camadapter → campipe/camshot → libcamdrv
+        ▼
+/dev/kd_camera_hw_bus2, /dev/camera-isp, /dev/CAM_CAL_DRV, /dev/FM50AF
+```
+
+## 为什么必须两个进程
+
+原厂 HAL 依赖 4.4 的 `libutils/libbinder/libgui/libui/libcamera_client/libskia`
+等库，它们的 C++ ABI 与 8.1 的同名库不兼容；直接塞进 provider 进程会符号
+串味崩掉。宿主进程只用私有 4.4 库 + 8.1 libc，8.1 侧只保留一份薄 proxy。
+
+## 关键点
+
+- 原厂 HAL 是 HAL3 **模块**，但设备上报 `device_version=0x100`（HAL1），
+  所以 provider 走内置的 HAL1 wrapper；cameraserver 只允许 **Camera1 API**
+  （Camera2 API 会返回 `ERROR_DEPRECATED_HAL`）。
+- `camera.default.so`（4.4）里 `libcam_platform.so` 的加载路径被补丁成
+  `/data/cam44/libcam_platform.so`（同长度替换）。
+- `cam44_compat.so`（LD_PRELOAD）：
+  - `free` 跳过落在 .so 静态数据区的指针（4.4 `String8::emptyString`）；
+  - `ioprio_get/set`、3 个 old ARM C++ EH 符号；
+  - 日志入口全部静默（`cam44_logshim.c`）。**`/data/cam44/liblog.so`
+    必须存在**（MTK 的 `__xlog_buf_printf` 会绕过 `__android_log_print`
+    直接进真 liblog，只 stub 4 个入口不够），而且必须
+    **符号齐全**：crash_dump32 需要的那 10 个 liblog 符号一个都不能少，
+    否则崩溃会演变成无限递归风暴（见 `../ROLLBACK.md` §4）。
+    用 `../patch/check_logshim.sh` 校验；
+  - 4.4 `preview_stream_ops` 假窗口：MTK 不跑 preview 就不给拍照，
+    真实 buffer 用 8.1 gralloc（`/system/vendor/lib/hw/gralloc.mt6589.so`）
+    分配，MTK 要读 private_handle 字段和 ion fd；
+  - `GraphicBufferMapper::lock/unlock`、`GraphicBuffer::lock/unlock`
+    转发给真正的 4.4 `libui.so`（注意是 C++ 成员函数，第一个参数是 this）。
+- MTK 私有 msg type：JPEG 走 `0x80000000`，内容是「8 字节头 + 完整 JPEG
+  + 填充」；proxy 会找出 SOI/EOI 并转成标准的
+  `CAMERA_MSG_COMPRESSED_IMAGE`。
+
+## 构建
+
+```sh
+./build.sh            # 产物在 ./out
+```
+
+## 部署（当前手工流程）
+
+宿主侧（`/data/cam44`）是原厂 4.4 依赖闭包（62 个 .so，约 18 MB），
+见 `b8000-work/poc/camera44/closure.py`。系统侧需要：
+
+```
+/system/vendor/bin/camera44_host                        0755
+/system/vendor/bin/hw/android.hardware.camera.provider@2.4-service 0755
+/system/vendor/lib/hw/camera.default.so                 0644
+/system/vendor/etc/init/camera44-host.rc                0644
+/system/vendor/etc/init/camera-provider-2-4.rc          0644
+/system/vendor/manifest.xml（加 ICameraProvider/legacy/0 条目）
+```
+
+只有 **provider** 有 init 服务（`class hal`，必须写
+`seclabel u:r:init:s0`，否则 init 算不出 SELinux 域会静默禁用服务，
+见 `../../../CAMERA-PORT.md` §7.8）。`camera44_host` 不在开机启动：proxy 在
+第一次 `open()` 时 fork/exec 它（带 `LD_LIBRARY_PATH/LD_PRELOAD`），
+宿主 `main()` 立刻 `unsetenv` 这两个变量（避免污染 crash_dump32）。
+
+## 当前状态（2026-11-25）
+
+**没有部署**，设备已回滚。已验证：枚举 1 台、手工 `take_picture` 出
+2560×1920 JPEG。未解决：provider 路径下连续 preview 会崩 MTK HAL
+（`libcamalgo` 的 drvb 堆校验，怀疑 `camera_memory_t::release` 语义）。
+
+## 测试
+
+```sh
+# 直接测 proxy（不需要 provider）
+su 0 sh -c 'cd /data/cam44 && LD_LIBRARY_PATH=/data/cam44 \
+  ./proxy_test /data/cam44/camera_proxy.so capture'
+# 或 enum / open 两种模式：只枚举 / 打开+参数
+```

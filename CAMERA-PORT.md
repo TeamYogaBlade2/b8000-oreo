@@ -730,3 +730,701 @@ app 路径会额外走 auto_focus / 反复 set_parameters / 真实 preview 窗�
 下一步若继续 8.1 桥方向，重点查 8.1 cameraserver/桥与 HAL 交互中影响
 VCM 供电或 I2C 访问时序的因素（预览 buffer/ION/m4u 分配方式），或确认
 社区 7.1.2 移植在同一 4.4 HAL 下 AF 是否可用。
+
+## 10. 对焦定位（2026-12-01，本轮新证据）
+
+§9 的结论“全链路都返回成功”是**错的一半**：返回成功不代表 VCM 被驱动。
+本轮用两个新工具把事实钉死，并找到一个一直没人看的地方。
+
+### 10.1 工具（都在 `poc/camera44/`，不刷机、不改 /system）
+
+| 工具 | 作用 |
+|---|---|
+| `lens_mod/` | 内核模块 `b8000_lens.ko`，起一个 `/proc/b8000_lens`，**绕过 /dev/FM50AF、直接 I2C 读写镜头**，还能开关 PMIC LDO / GPIO |
+| `lens_mod/myinsmod` | 自带的 `init_module()` 调用器（8.1 的 toybox `insmod` 在这个 3.4 内核上会 `EFAULT`，不能用） |
+| `bridge/focus_test` | 通过 8.1 HAL1 proxy 用指定 `focus-mode` 拍照（`/data/local/tmp/f_<mode>.jpg`） |
+| `bridge/lens_ctl` | 直接 `/dev/FM50AF` ioctl（MOVETO / GET_MOTORINFO），要 root |
+
+模块编译（用内核自己的 4.7 工具链 + 已准备好的 KERNEL_OBJ）：
+
+```sh
+make -C ~/source/android_kernel_lenovo_b8000-new/kernel \
+     M=$PWD/poc/camera44/lens_mod \
+     O=~/source/android_kernel_lenovo_b8000-new/out/target/product/blade10/obj/KERNEL_OBJ \
+     ARCH=arm CROSS_COMPILE=~/source/android_kernel_lenovo_b8000-new/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.7/bin/arm-linux-androideabi- \
+     TARGET_PRODUCT=blade10 PROJECT=blade10 modules
+```
+
+加载：`myinsmod /data/local/tmp/b8000_lens.ko`（root，SELinux 是 Permissive）。
+`echo "cmd" > /proc/b8000_lens`，`cat /proc/b8000_lens` 看最近输出。
+
+### 10.2 事实一：镜头真的不动（客观测量）
+
+- `focus_test infinity` 与 `focus_test macro` 两张 2560x1920 照片**逐像素几乎一样**
+  （平均差 1.48/255，边缘能量 3.62 vs 3.65）——如果 VCM 动了，两张的清晰度会差一个数量级。
+- 用模块把 DAC 从 0 扫到 1023（两种写格式都试过），预览画面**完全不变**
+  （中心区域边缘能量 1.57→1.62，帧间差 0.6~1.9 = 噪声）。
+- 结论：DAC 写进去，镜片不动。
+
+### 10.3 事实二：VCM 其实在 **I2C 0x0c**，不是 0x18
+
+`FM50AF.c` 的 probe 里有一行关键代码：
+
+```c
+g_pstFM50AF_I2Cclient = client;
+g_pstFM50AF_I2Cclient->addr = g_pstFM50AF_I2Cclient->addr >> 1;   /* 0x18 -> 0x0c */
+```
+
+4.4 和 8.1 源码都有这一行（板级信息写的是 `I2C_BOARD_INFO("FM50AF", 0x18)`）。
+所以内核驱动实际访问的是 **0x0c**。预览时扫总线（模块 `scan`）：
+
+```
+found 0x0c (echo)
+found 0x36 (A5142 sensor)
+0x18 → NACK（根本没有器件）
+```
+
+写 0x0c 会 ACK 并且回读 = 写入的字节，寄存器是通的。
+**所以“写成功”是真的写到了 0x0c，但镜片不动。**
+
+### 10.4 事实三：原厂 4.4 内核的写格式和源码树**不一样**
+
+把 `/tmp/opencode/dump44/boot44.img` 的 XZ 内核解出来（`0x4534` 起），
+反汇编 `FM50AF` 的写函数（`0xc0463c64`）：
+
+```asm
+ubfx r3, r0, #8, #2        ; (data>>8)&3
+mvn/and/mvn  → 0xC4 | 高 2 位
+strb r0, [fp,#-0xd]        ; byte1 = data & 0xFF
+strb r3, [fp,#-0xe]        ; byte0 = 0xC4 | ((data>>8)&3)
+bl   i2c_master_send
+```
+
+即原厂格式是 **`{0xC4|((data>>8)&3), data&0xFF}`**（2+8 位）；
+而 4.4/8.1 的**源码树**里是 `{data>>4, ((data&0xF)<<4)|g_sr}`（6+4 位）。
+原厂的读回解码（`0xc04640b8`）还是 `(b0<<4)|(b1>>4)`——原厂自己读写格式就不一致。
+原厂 `FM50AF_Open`（`0xc0463d74`）还会在打开时连写 3 条 2 字节命令
+（表在 `0xc0716360`，镜像里是 0），源码版没有。
+
+**但**：用模块按原厂 `0xC4` 格式写 0x0c，镜片依然不动（10.2 已测）。
+所以格式不是唯一问题，但这是一个必须修的差异（见 §10.6）。
+
+### 10.5 事实四：电源看起来是开的，但仍然不动
+
+- PMIC（`/sys/devices/platform/mt-pmic/`，读的是真寄存器）：
+  `LDO_VGP3_STATUS=1, VOLTAGE=2800`（VCAM_AF = VGP3，原理图 LDO 表确认）；
+  VCAMA=2800、VGP1/VGP2=1800、VGP4=2800、VGP6=1800 全开，只有 VGP5=0。
+- 模块里 `pmicoff 8` + `pmic 8 2800`（VGP3 断/上电）、`pmic 8 3000`（3.0V）、
+  把 VGP4/VGP5/VGP6/VEMC 全部打开、以及 `gpio 94/88/212/211` 各种组合，
+  预览画面**都没有变化**（gpio211/212 会让 sensor 复位/熄灭，说明这两个脚确实
+  控制 sensor 电源，但不是“镜头电源”开关）。
+- 4.4 与 8.1 的 `kdCISModulePowerOn` 对 A5142 的电源顺序基本一致，唯一差别：
+  **VCAM_D(VGP1) 原厂 4.4 是 `VOL_1200`，8.1 是 `VOL_1800`**（`kd_camera_hw.c`）。
+  这一条和 AF 关系待确认（VCAM_D 是 sensor DVDD，不是 VCM 的 VM）。
+
+### 10.6 现在能确定/不能确定的
+
+确定：
+1. 镜片物理不动（客观图像测量）；
+2. 驱动写到了对的地址（0x0c），VCM 寄存器 ACK + 回显；
+3. AF 算法、ISP 统计、AE、sensor、ISP 整体都是好的（AE 一直在调增益）；
+4. PMIC 里所有相机 LDO 的使能/电压寄存器都正常。
+
+不能确定：**为什么线圈没有电流**。剩下的可能只有两类：
+- (a) 模块的 AF-VDD（VCM 的 VM）在 8.1 下没真正上电/被别的脚拉低，
+  需要万用表量模组 AF-VDD 对地电压（4.4 下应是 2.8V）；
+- (b) 这个 VCM 还需要原厂 `FM50AF_Open` 里那 3 条初始化命令（镜像里表是 0，
+  但运行时可能被 NVRAM/校准填过）。
+
+### 10.7 下一步（按性价比）
+
+1. **把原厂 4.4 的写格式 + open 初始化搬到 8.1 内核**（`FM50AF.c`），
+   重新编译 boot 上机；这是唯一还没试过的“真差异”，不改就永远有个坑。
+   模块已经把格式验证手段准备好了（`w4`）。
+2. 若格式修好仍不动：**开机进原厂 4.4，用本模块（vermagic 都是 3.4.67，
+   可能能直接 insmod）测 `w4`/`w2` 哪个能让镜片动，同时 dump PMIC/GPIO**，
+   一次 A/B 就能把“模拟/协议”两类原因分开。
+3. 硬件侧：量模组 25 脚(AF-VDD)/AF 供电对地电压（4.4 vs 8.1）。
+
+### 10.8 4.4 实机 A/B 与“黄金对照”（2026-12-01 晚）
+
+#### 10.8.1 刷机与验证
+
+用 `/external_sd/system44.img`（md5 `3db6aaf836323985622c696ce99a2ea4`）+ `boot44.img`
+（md5 `5bccd01fe54e2aacd430367db27637e1`）写回，只写 boot（`mmcblk0` @ `0x2180000`，
+`bs=512 seek=68608`）和 system（`mmcblk0p5`），写后回读 md5 一致。
+
+4.4 起来后：`ro.build.fingerprint = Lenovo/LenovoB8000-F/B8000:4.4.2/KOT49H/B8000_A442_001_024_140911_CN_W`；
+相机 App 是 **`com.android.gallery3d`**，代码路径 `/system/priv-app/CameraGalleryLite.apk`
+（`am start -a android.media.action.STILL_IMAGE_CAMERA` 即可）。
+截图中心区域边缘能量 **5.31**（同一场景 8.1 只有 1.4~1.7）——**AF 确实正常**。
+
+#### 10.8.2 运行时电源对照（PMIC 真寄存器）
+
+| LDO（相机预览中） | 4.4 | 8.1 |
+|---|---|---|
+| `LDO_VGP1` = VCAM_D | **status=0（关）** | **status=1 @1800** |
+| `LDO_VGP2` = VCAM_IO | 1 @1800 | 1 @1800 |
+| `LDO_VGP3` = VCAM_AF | 1 @2800 | 1 @2800 |
+| `LDO_VGP4` | 1 @2800 | 1 @2800 |
+| `LDO_VGP5` | 0 @1200（电压设置是 1200） | 0 @2800 |
+| `LDO_VGP6` | 1 @1800 | 1 @1800 |
+| `LDO_VCAMA` | 1 @2800 | 1 @2800 |
+
+**唯一的实打实差异：VCAM_D(VGP1) 4.4 不打开，8.1 打开到 1.8V。**
+
+（重启后复测一次，数值一致：`VGP1=0`、`VGP2=1@1800`、`VGP3=1@2800`、`VCAMA=1@2800`，
+同场景预览中心边缘能量 4.93，AF 正常。）
+
+#### 10.8.3 原厂 4.4 的 `kdCISModulePowerOn`（反汇编，`kernel44.raw`）
+
+`/tmp/opencode/dump44/boot44.img` 从 `0x4534` 起是 XZ 压缩的内核，解出来 10 MB，
+装载基址 `0xc0008000`。`kdCISModulePowerOn` 在 `0xc04568xx`，其中 hwPowerOn 的调用：
+
+```
+c0456800: mov r0, #0xa        ; 10 = VGP5        c0456804: mov r1, #0x4b0  ; 1200 mV
+c045680c: bl  hwPowerOn       ;                  （VGP5 先上）
+c0456978: mov r0, #7          ; 7  = VGP2 (VCAM_IO/D2)
+c045697c: movw r1, #0x708     ; 1800 mV
+c0456984: bl  hwPowerOn
+c04569b4: mov r0, #0x17       ; 23 = VCAMA（模拟 LDO）
+c04569b8: mov r1, #0xaf0      ; 2800 mV
+c04569c0: bl  hwPowerOn
+c04569d8: mov r0, #8          ; 8  = VGP3 (VCAM_AF)
+c04569dc: mov r1, #0xaf0      ; 2800 mV
+c04569e4: bl  hwPowerOn
+```
+
+关机路径按 VGP5 → VCAMA → VGP2 → VGP3 的顺序 `hwPowerDown`。
+**注意：4.4 出货内核把“1.2V 数字电源”放在 VGP5，而不是源码里的 VGP1**——
+又一次证明源码树 ≠ 出货二进制。
+
+#### 10.8.4 两边写寄存器格式的硬对照（关键证据）
+
+原厂 4.4 内核 `s4FM50AF_WriteReg` @ `0xc0463c64`：
+
+```
+ubfx r3, r0, #8, #2      ; (data >> 8) & 3
+strb r0, [fp, #-0xd]     ; buf[1] = data & 0xFF
+mvn  r3, r3 ; and r3,#0x3b ; mvn r3,r3   → 0xC4 | ((data>>8)&3)
+strb r3, [fp, #-0xe]     ; buf[0] = 0xC4 | hi2
+bl   i2c_master_send     ; 2 字节
+```
+
+8.1 内核（`KERNEL_OBJ/.../lens/FM50AF.o` 里 `s4FM50AF_WriteReg` 反汇编）：
+
+```
+lsr  r0, r0, #4          ; data >> 4
+strb r0, [fp, #-22]      ; buf[0] = data>>4
+add  ip, r4, ip, lsl #4  ; ip = g_sr + (data<<4)
+strb ip, [fp, #-21]      ; buf[1] = ((data&0xF)<<4) | g_sr
+bl   i2c_master_send
+```
+
+即：**4.4 发 `{0xC4|hi2, lo8}`（2+8 位），8.1 发 `{data>>4, (data&0xF)<<4|sr}`（6+4 位）**。
+后者的首字节永远落在 0x00~0x3F，不是芯片认识的无条件命令（芯片要求 0b110001xx），
+所以 DAC 寄存器不会更新——这正好解释“I2C 全 ACK、寄存器回显、镜片不动”。
+
+其余两处 4.4 行为（都从反汇编确认）：
+
+- `FM50AF_i2c_probe` @ `0xc046418c`：`ldrh r3,[client+2]; lsr r3,#1; strh r3,[client+2]`
+  → **地址 0x18 >> 1 = 0x0c**（和 8.1 一样，芯片在 0x0c）。
+- `moveFM50AF` 的读回解码 @ `0xc04640b8`：`(b0 << 4) + (b1 >> 4)`（原厂自己读写格式不一致，
+  这个读回值不可信；4.4 实测 `Init Pos 2246`，8.1 实测 64）。
+- `FM50AF_Open` @ `0xc0463d74` 在打开时还会连发 **4 条 2 字节命令**（值取自
+  `0xc0716360` 的静态表：`94 46 / 9c 6e / a4 84 / 8c 63`），8.1 驱动完全没有这段。
+  （这里最初只记了 3 条，漏掉的 `a4 84` 就是镜片不动的根因，见 §14.2 / §15。）
+
+#### 10.8.5 在 4.4 上做“哪种格式能让镜片动”的对照：做不到
+
+- 4.4 内核 `vermagic` 与 8.1 完全一致（`3.4.67 SMP preempt mod_unload ARMv7`，
+  见 `kernel44.raw` @ `0x6b9d78`），`CONFIG_MODULES=y`、`MODULE_UNLOAD=y`、
+  无模块签名、`/proc/sys/kernel/modules_disabled=0`。
+- iovyroot 拿到的 shell：`uid=0`、`CapEff=ffffffffffffffff`，但 `init_module`
+  仍返回 `EPERM`（SELinux 是 Permissive，`u:r:shell:s0`），**`b8000_lens.ko` 加载不进去**。
+- 4.4 也没有 `/dev/i2c-*`，`/sys/bus/i2c/devices/1-0018/` 只有 name/modalias/uevent，
+  没有可以注入的入口。
+- 副作用警告：iovyroot 连续跑会让 adb 掉线，**本轮两次直接把机器搞重启了**，
+  以后用它要一次性把要做的事写进脚本，别反复起进程。
+
+#### 10.8.6 结论 / 待验证的修复
+
+4.4 拿到的全部证据指向两个**必须修**的差异（按可能性排序）：
+
+1. **`FM50AF.c` 的写格式**（确定性 bug）：8.1 发的字节不是芯片命令格式。
+   改成原厂格式：
+
+   ```c
+   char puSendCmd[2] = {(char)(0xC4 | ((a_u2Data >> 8) & 0x03)),
+                        (char)(a_u2Data & 0xFF)};
+   ```
+
+   并补上 `FM50AF_Open` 里那 3 条初始化命令（0x4694 / 0x6e9c / 0x638c）。
+2. **`kd_camera_hw.c` 的 VCAM_D**：8.1 把 VGP1 拉到 1.8V，原厂 4.4 根本不打开；
+   改成不 power（或对齐 4.4 的 VGP5@1200）。
+
+验证方法（8.1 侧）：改完编 boot 刷回，`lens_mod` 的 `w4`/预览截图已经在 §10.1/§10.2
+写好，直接按“DAC 扫描 + 截图像素差”判定即可。
+
+### 10.9 8.1 内核补丁验证（2026-12-02，**成功**）
+
+按 §10.8.6 改了三处并编 boot 上机（boot md5 `9cb0256f646291006dd6579ec971cdc3`）：
+
+1. `FM50AF.c` `s4FM50AF_WriteReg` → 原厂格式 `{0xC4|((d>>8)&3), d&0xFF}`；
+2. `FM50AF_Open` 补 3 条初始化命令（`0x94 0x46` / `0x9c 0x6e` / `0x8c 0x63`）；
+3. `kd_camera_hw.c` A5142：1.2V 改用 **VGP5@1200**、**不再打开 VCAM_D(VGP1)**、
+   上电改成 RST 先拉、PDN 后拉（对齐 4.4）。
+
+**补丁确实生效（逐项核对）**：
+
+| 检查 | 结果 |
+|---|---|
+| 驱动写出的字节 | dmesg `[FM50AF] wr 620 -> c6 6c`、`wr 120 -> c4 78`（0xC4 格式）✅ |
+| 打开时初始化 | dmesg `[FM50AF] Init Pos   2246`——和 4.4 **完全一致**（= 第三条初始化命令 `8c 63` 的回显）✅ |
+| PMIC（相机预览中） | `VGP1=0`、`VGP5=1@1200`、`VGP2=1@1800`、`VGP3=1@2800`、`VCAMA=1@2800`——和 4.4 **完全一致** ✅ |
+| 芯片是否收到 | 模块 `rd2 12` 读到 `c4 78`（正是 AF 刚写的 120）✅ |
+| I2C 失败 | `dmesg | grep "I2C send failed"` = 0 ✅ |
+
+**修复后的实测（2026-12-02 00:36）**：
+
+| 指标 | 修复前 | 修复后 |
+|---|---|---|
+| 相机 App 预览（中心边缘能量） | 1.31 | **6.89**（原厂 4.4 同场景 4.93~5.31） |
+| `focus_test auto` 的 5 MP 照片 | 335 KB，边缘 1.97 | **1 721 096 B，边缘 43.40** |
+| AF 行为 | 固定 `moveMCU=120`、`[H]`≈0~49 | 全行程扫描 `418→438→…→788`，再回扫 `620→470→320→220→120` 落点 |
+| 手动直写 DAC（模块） | 0..1023 无变化 | 0 = 无限远、1023 = 最近，可听到马达声、画面跟着变 |
+
+**教训（写在这里避免下次再踩）**：
+
+1. §10.9 之前那版“负结果”是**过早结论**：当时镜头恰好停在 AF 评价函数≈0 的位置
+   （画面极度离焦 → FV 无信号 → AF 不扫描），再加上取景窗口经桥只有 640×480
+   放大会显得更糊，所以“画面没变化”被误读成“镜片不动”。真正判据是**5 MP 照片的
+   边缘能量/文件大小**，不是截图。
+2. 验证对焦一定要用 `focus-mode=auto`（会做全行程扫描）；continuous-picture 只做
+   小步长搜索，镜头离合焦点太远时容易看起来“没反应”。
+3. 根因就是 §10.8.4 的写格式：8.1 源码树的 `{d>>4, (d&0xF)<<4|sr}` 首字节
+   0x00~0x3F，不是这颗芯片的命令格式（芯片要 `0b110001xx`），所以 DAC 寄存器
+   一直没被更新——I2C 全 ACK、读回有回显、但镜片不动。
+
+## 11. 原厂对焦逻辑（需求基线）与 8.1 桥的差距（2026-12-02）
+
+### 11.1 原厂 4.4 的行为（用户实测描述）
+
+**每次点击取景框（触摸对焦）都会重新做一次全焦点扫描**：
+从最远端扫到最近端（或反向），在**点击位置对应的 AF 窗口**上计算对焦评价值（FV），
+扫描结束后**直接把镜头跳到最清晰的那个位置**，而不是在当前焦点附近做小步长微调。
+
+要点：
+
+1. 触发是“每次点击”，不是只在场景变化时；
+2. 搜索范围是**全行程**，不是局部；
+3. 评价对象是**点击点**（AF 窗口跟随点击位置），不是固定中心窗口；
+4. 结果是“跳到最佳点”，落点与扫描过程中的中间位置无关。
+
+### 11.2 现在 8.1 桥里的差别
+
+| 项目 | 原厂 4.4 | 现在 8.1 桥 |
+|---|---|---|
+| 触发 | 每次点击都扫 | `autoFocus` 时 HAL 认为“已稳定”就直接回 `notify 0x4 ext1=1`，**不扫** |
+| 范围 | 全行程 | 局部（日志里常见 `120→135→150…` 或 `320→220→120` 的小范围） |
+| 评价窗口 | 点击位置 | 使用 HAL 下发的 AF 窗口，但与点击的映射未验证 |
+| 落点 | FV 峰值 | 停在“FV 稳定”的位置（实测出现停在 DAC=120、FV 只有峰值的 1/5 的情况） |
+
+### 11.3 已确认的事实（本轮实测，供后续对照）
+
+1. **镜头/驱动链路本身是通的**：
+   - 内核写格式改成原厂 `{0xC4|((d>>8)&3), d&0xFF}` 后，模块直写 DAC 能让镜片动
+     （0 = 无限远端、1023 = 最近端；用户通过取景框+声音确认）；
+   - `camera44_host` 长期占着 `/dev/FM50AF` 导致后续会话 `open` EBUSY、`m_pMcuDrv=NULL`、
+     AF 完全不动作；内核已改成**允许重复打开**（commit `ce39d78`），现在 root 直开返回 `open=3`。
+2. **AF 的 FV 是可用的**：模块扫 DAC 时同步抓 `af_mgr` 的 `[H]`，两个不同场景分别得到
+   `DAC≈600 med=1 543 010` 和 `DAC≈768 med=380 863` 的清晰峰，而 AF 停留位置只有 7 万~13 万。
+3. **MTK HAL 的 AF 状态机会短路**：`ext1=1` 只是回调，不能证明镜片动过；
+   用户观察为准——多次实验中对焦动作并未发生。
+4. **已知崩溃**：AF 路径跑起来后，宿主会崩在 `fault=ddeeaadd`（libcamalgo 的 drvb 堆哨兵），
+   两个 `camera44_host` 变僵尸、相机 App 闪退；重启后不复现（随机性，属 §8.9 记录的老问题）。
+
+### 11.4 要做的（按原厂逻辑）
+
+目标：**每次对焦请求 = 一次全行程扫描 + 跳到点击窗口的最清晰位置**。
+
+实现路径（按优先级）：
+
+1. **让 HAL 自己做全行程扫描**：确认是不是参数/状态导致的短路
+   （`focus-mode` 取值、AF NVRAM 表、`AfMgr::init` 的 `m_bAFStable` 初值）。
+   代理里已经试过把 `focus-mode=continuous-*` 改写成 `auto`，以及 `autoFocus` 前
+   下发 `macro → auto` 踢一脚，效果不稳定（受场景/光照影响）。
+2. **在桥里自己实现扫描**：`autoFocus` 时由 host 驱动镜头遍历 DAC（例如 0→1023）
+   并在每一步读 AF 统计（`AfMgr::getAFBestPos/AF_DEBUG_INFO_T` 或 ISP 的 AFO 统计），
+   取峰值位置后再 `moveMCU` 过去，最后按 HAL1 语义回 `CAMERA_MSG_FOCUS`。
+   这条不依赖 MTK 的 AF 状态机，能严格复刻“点击→全扫→跳到最佳”。
+3. **点击位置 → AF 窗口**：验证 `setAFArea` 的坐标映射（当前日志里点击后窗口是
+   `[X]524 [Y]364 [W]231 [H]231`），确保 FV 是在点击区域上算的。
+
+### 11.5 验证判据（由用户判断，不用日志代替）
+
+- 每次点击后：镜片**有可见/可听的动作**，且动作是“走一遍再回来/跳过去”的形态；
+- 点击近处物体后画面变清、点击远处后也变清（说明扫的是全行程并跟随点击位置）；
+- 以上由用户观察确认，日志只作为辅助（`moveMCU` 序列、`[H]` 曲线、`HOST_CRASH`）。
+
+## 12. 静态逆向原厂 4.4 AF（libfeatureio.so / lib3a.so，2026-12-02）
+
+本节全部来自**原厂 4.4 blob 的静态反汇编**（未改一行代码），并用现有 8.1 桥
+实机跑日志做了对照。用的库：
+`/tmp/opencode/cam44lib/libfeatureio.so`（AF 管理层，带完整动态符号）、
+`lib3a.so`（AF 算法）、`libcameracustom.so`（客户定制）、
+`libcam.paramsmgr.so`（参数映射）。
+反汇编工具：`prebuilts/gcc/.../arm-linux-androideabi-objdump -d --demangle`
+（Thumb-2，注意 `nm` 里函数地址最低位是 Thumb 标志，反汇编要 `&~1`）。
+
+### 12.1 两条链路（谁在管 AF）
+
+```
+CameraParameters("focus-mode=...")
+  -> libcam.paramsmgr (ParamsManager) -> Param_T.i4AFMode
+  -> libfeatureio: NS3A::Hal3A::setParams()
+       -> NS3A::AfMgr::setAFMode(arg)          @0x3ce90
+  -> NS3A::AfMgr::autoFocus()                  @0x3faa0  (只置位，不直接扫)
+  -> NS3A 状态机 StateCameraPreview::sendIntent(INTENT_AF=14)  @0x397dd
+       -> AeMgr::IsDoAEInPreAF() == 1 ? 等 AE : AfMgr::triggerAF() @0x3ce78
+  -> 每帧 AfMgr::doAF() -> IAfAlgo::handleAF(AF_INPUT_T)  @ lib3a:0x1e5e9
+       -> 按 LIB3A_AF_MODE_T 分派到 runAFC / runVideoAFC / runMatrixAFS /
+          runMF / runAFFullScan ...
+       -> 算法把目标位置写进 AF_OUTPUT_T；AfMgr 再下发 LensDrv::moveMCU
+```
+
+关键点：**`autoFocus()` 本身不扫**。真正开始扫焦的是 3A 状态机在
+`StateCameraPreview` 里收到 `INTENT_AF(14)` 后调 `AfMgr::triggerAF()`；
+如果 AE 正在做 pre-AF（`IsDoAEInPreAF()==1`），会推迟到 AE 完成。
+
+### 12.2 模式映射（本次逆向最关键的发现）
+
+`NS3A::AfMgr::setAFMode(int)`（0x3ce90）用一张 TBB 跳表把外部
+focus-mode 序号映射成内部 `LIB3A_AF_MODE_T`（1..8）：
+
+| 外部 focus-mode | 外部序号 arg | 内部 LIB3A mode |
+|---|---|---|
+| continuous-picture | 0 | 2 |
+| auto | 1 | 1 |
+| continuous-video | 2 | 3 |
+| macro | 3 | 4 |
+| infinity | 4 | 5 |
+| manual | 5 | 6 |
+| fullscan | 6 | 8 |
+
+证据：0x3ceb6 的 TBB 表（字节 `04 10 06 08 0a 0c 0e`）+ 0x3ceda..0x3ced6
+的 `movs r0,#1/2/3/4/5/6/8`。外部序号的顺序与原厂相机 App 里
+`focus-mode-values=auto,continuous-picture,continuous-video,macro,infinity,manual,fullscan`
+一致（该串来自 `/tmp/opencode/CameraGalleryLite.apk` 的 classes.dex）。
+
+内部 mode 在 `AfAlgo::handleAF`（0x1e5e9）里再分派一次（TBB @0x1ea0e，
+表字节 `04 16 1a 04 22 22 25 28`），vtable 基址 0x33b70、对象 vptr=0x33b78：
+
+| 内部 mode | 调用的算法（vtable 偏移） |
+|---|---|
+| 1 / 4 | `runMatrixAFS`(+0x58) 或 `runVideoAFC`(+0x5c)（看 +0x1940 标志） |
+| 2 | `runAFC`(+0x60) 或 `runVideoAFC`（看 +0x1944） |
+| 3 | `runAFC` |
+| 5 / 6 | `runMF`(+0x64)（手动对焦，直接给位置） |
+| 7 | `runAFCalibration`(+0x68) |
+| 8 | **`runAFFullScan`(+0x6c)** |
+
+所以：
+
+- `focus-mode=auto` → 内部 1（`runMatrixAFS` / `runVideoAFC`）
+- `focus-mode=continuous-picture` → 内部 2（`runAFC`）
+- `focus-mode=manual` → 内部 6（`runMF`，不动镜头）
+- **`focus-mode=fullscan` → 内部 8（`runAFFullScan`，真正的全行程扫描）**
+
+### 12.3 `AfAlgo::runAFFullScan()`（0x1a3c1）实现
+
+状态机在 `[algo+0x21c0+0x2c]`：
+
+1. 状态 1：调 `isAFMotorStop`（vtable+0x50），马达没停就等；
+2. 从当前内部位置 `[algo+0x2200+0x0c]` 开始，每次加一个步长；
+3. 步长固定为 **1**（0x1a3fc 处 `str 1`；只有内部上限 >1022 时才变 2）；
+4. 上限 `[algo+0x4200+0x7c]`（大于 1022 时按 1022）；
+5. 每步等待马达停 → 读 FV → 记录；
+6. 到上限后（状态 4）算 `getGMR`/最佳点，`setAFParam(10, bestpos, 0)`，
+   状态 6 结束。
+
+**实测扫描速度**：`focus_test fullscan`（改完 `/dev/FM50AF` 重复打开之后）
+镜头位置 120 → 431，约 5.6 DAC/s（≈0.18 DAC/帧），因为每步都要等马达停。
+扫完 120..1022 需要 ~160 s，是**工程全扫**，不适合每次点击。
+
+`AfMgr::setFullScanstep(int)`（0x3d631）把步长存到 `AfMgr+0x48`，由
+`Hal3A::setParams` 从 `Param_T+0x30` 灌进去；对应
+`eng-focus-fullscan-frame-interval`，但实测设 1 / 30 都不改变扫描速度
+（`runAFFullScan` 用的是写死的 1，这个参数在 4.4 这条路径上没被用）。
+
+### 12.4 调试开关（`AfAlgo::handleAF` 每帧 property_get）
+
+原厂 blob 里每帧读这些属性（字符串在 lib3a.so `.rodata` 0x2c009 起）：
+
+| 属性 | 作用 |
+|---|---|
+| `debug.af.trigger` | 变化时执行 `setAFMode(1)` + `triggerAF()`（命令行强制 AF） |
+| `debug.af.frame` | 帧计数 |
+| `debug.af.scan` | 扫描模式/调试路径（`runVideoAFC` 里 `==1` 时走 30 步的调试分支） |
+| `debug.af.inf` | 无穷远位置 |
+| `debug.af.enable` | AF 总开关 |
+| `debug.aftuning.enable/TH0/TH2/minth/gmr1/gmr2/gmr3/gsthr/fvthr` | 调阈值/GMR |
+
+### 12.5 原厂 AF 的日志（可以作为“到底扫没扫”的硬证据）
+
+`__xlog_buf_printf` 的格式串（lib3a.so）：
+
+```
+[AfAlgo][handleAF]Mode=%d,Status=%d,StatusC=%d,AFSTrigger=%d,
+    AFC_FirstTime=%d,StepPos=%d,PreRunCnt=%d,IsMonitorFV=%d,AFMark=%d,AFCounter=%d
+[AfAlgo][INIT ][pos]%4d [fv]%lld ...        (老式单次 AF 状态机)
+[AfAlgo][WAIT2]/[SEEK ]/[PRRUN]/[FOCUS_POS]
+[AfAlgo][MAIN_THRES]%d [SUB_THRES]%d ...
+[AfAlgoC]AFing[Idx]%d:[Pos]%4d [H]%lld ...
+[AfAlgoC][(DIRCHG)no peak and stop]
+[AfAlgoC][CurrPos]/[PosIdx]
+[AppVAFC][AF_SCANMODE][Step]%d
+```
+
+`Mode=` 就是 12.2 表里的内部模式；`AFSTrigger=1` 表示 3A 状态机已经把
+trigger 送进算法。
+
+### 12.6 实机对照（2026-12-02，provider 重启后）
+
+1. **模式映射验证**（`focus_test <mode>`，只 set_parameters + preview）：
+   - `auto` → `handleAF Mode=1`
+   - `continuous-picture` → `Mode=2`
+   - `manual` → `Mode=6`（位置固定在 120 不动）
+   - `fullscan` → `Mode=8`，位置 120→431 缓慢上扫
+2. **点击取景框（触控对焦）**：
+   - `handleAF Mode=1 ... AFSTrigger=1 ... IsMonitorFV=0`
+   - 算法确实扫了：`[AfAlgoC]AFing[Idx]0..19`，
+     `[Pos] 120 135 150 170 194 218 232 264 296 328 368 418 438 488 538 588 638 688 738 788`
+   - 但整段 `[H]` 都在 355k 左右（几乎不变），最后
+     `[AfAlgoC][(DIRCHG)no peak and stop]`、`[PosIdx]4 [Cur]788 [Target]120`
+     ——算法把镜头从 788 拉回 120（无穷远）后停止。
+3. **同一时刻用模块直写 DAC 扫 FV**（`/proc/b8000_lens wb 12`，
+   0/200/400/600/800/1000 各停 3 s，取 `[H]` 中位）：
+   401502 / 401177 / 402520 / 401138 / 400255 / 400464 —— **整条曲线是平的**。
+
+结论（事实层面）：在这个场景里 FV 与镜头位置无关，算法判“无峰值”是正确的；
+不是算法没跑。要让 AF 有意义，必须对着有纹理/有景深的物体测。
+
+### 12.7 与“原厂每次点击全扫”的对应关系
+
+原厂确实有两条“扫”的路径：
+
+- `focus-mode=auto`（内部 1）→ `runMatrixAFS` / `runVideoAFC`：这是
+  相机默认路径，点击时做一次搜索（日志里就是 12.6 的 `AFing[Idx]` 序列），
+  找到峰就停在峰上；
+- `focus-mode=fullscan`（内部 8）→ `runAFFullScan`：固定步长 1 的
+  **全行程**工程扫描，慢（~160 s 全程）。
+
+原厂相机 App 的 `focus-mode-values` 里同时暴露了 `manual` 和 `fullscan`，
+但默认是 `auto`；用户看到的“每次点击重新扫”对应的是 `auto` 路径的
+一次完整搜索（`AFing[Idx]` 从 120 一路往上走），不是 `runAFFullScan`。
+
+### 12.8 下一步（按优先级）
+
+1. **在有纹理的场景重新测 `auto` 点击对焦**：现在 `AFSTrigger=1` 已经
+   证实通路是通的，缺的只是 FV 曲线有峰。若对着近物（30~50 cm）能出现
+   `[H]` 明显上升并停在某个 Pos，就说明原厂逻辑本身已经工作。
+2. 如果峰的判定仍不对，调 `debug.aftuning.fvthr / minth / TH0 / TH2` 或
+   `debug.af.scan`，对照 `[AfAlgoC]AFing` 的 `[Thr]` 与 `[H]`。
+3. 如果需要的正是“每次点击全行程”，再考虑把 `focus-mode=fullscan`
+   接进点击路径（但它 ~160 s，必须先让 `runAFFullScan` 的步长可调，
+   或者在桥里按 FV 自己扫）。
+
+## 13. 原厂相机 App 的 AF 流程（classes.dex 静态逆向，2026-12-02）
+
+对象：`/tmp/opencode/CameraGalleryLite.apk`（原厂 4.4 `com.android.gallery3d`）。
+工具：AOSP `out/host/linux-x86/bin/dexdump -d`（JADX 不可用），按
+`com.android.camera.*` 的类/方法逐条看 Dalvik。
+
+### 13.1 点击取景框（触控对焦）
+
+```
+Camera.onSingleTapUp(x,y)
+  -> FocusManager.onSingleTapUp(II)
+       1) 若 mFocusArea 存在且 mState 为 1/3/4，先 cancelAutoFocus()
+       2) calculateTapArea(...) 生成 focus area（系数 1.0）和
+          metering area（系数 1.5），并更新对焦框 UI
+       3) mListener.stopFaceDetection()
+       4) mListener.setFocusParameters()
+       5) 若 mFocusAreaSupported -> private autoFocus()
+             -> mListener.autoFocus()   // 真正调 Camera.autoFocus()
+             -> mState = STATE_FOCUSING(1)
+```
+
+`PhotoActor.setFocusParameters()` -> `Camera.applyParameterForFocus(true)`
+（post 到 `Camera$12.run`）-> `SettingChecker.applyFocusCapabilities(true)`：
+
+```
+setAutoExposureLock(FocusManager.getAeLock())
+setAutoWhiteBalanceLock(FocusManager.getAwbLock())
+setFocusAreas(FocusManager.getFocusAreas())
+setMeteringAreas(FocusManager.getMeteringAreas())
+CameraActor.handleFocus()
+setFocusMode(FocusManager.getFocusMode())     // <-- 关键
+applyContinousCallback()
+```
+
+`FocusManager.getFocusMode()`（0xd98b8）逻辑：
+
+1. `mOverrideFocusMode != null` -> 直接返回（视频/场景会强制
+   continuous-video / infinity / macro 等）；
+2. `mFocusAreaSupported && mFocusArea != null`（即刚点过屏幕）-> **"auto"**；
+3. 否则用 `mContinousFocusMode`（continuous-picture）；
+4. 否则从 `mDefaultFocusModes` 里挑第一个受支持的。
+
+### 13.2 快门
+
+```
+onShutterDown():
+   - 若需要，锁 AE/AWB
+   - setFocusParameters()
+   - needAutoFocusCall() ? autoFocus() : 不调用
+onShutterUp():
+   - 若正在对焦 -> cancelAutoFocus()
+   - 解锁 AE/AWB，setFocusParameters()
+doSnap():
+   - readyToCapture() ? (needAutoFocusCall()? capture() : 若 FOCUSING 则
+     STATE_FOCUSING_SNAP_ON_FINISH) : ...
+```
+
+`needAutoFocusCall()` 只在 focus-mode 为 `infinity` / `fixed` / `edof`
+时返回 false；`auto`/`continuous-*`/`macro` 都返回 true。
+
+### 13.3 结论
+
+**原厂 App 从头到尾没有设置过 `focus-mode=fullscan` 或 `manual`**（这两个值
+只出现在 `focus-mode-values` 支持列表里，属于工程/调试模式）。点击和快门
+用的都是 `focus-mode=auto`：
+
+- 点击：`setFocusAreas` + `setFocusMode("auto")` + `autoFocus()`；
+- 快门：先 `autoFocus()`（除非 infinity/fixed/edof），再 capture。
+
+所以用户看到的“每次点击重新扫”= 原厂 HAL 在 `auto` 模式下的 AF 搜索
+（`[AfAlgoC]AFing[Idx]` 从 120 一路往上走），不是 App 层调了 fullscan。
+
+## 14. 4.4 内核 FM50AF 的静态对照（修正 §10.8.4 / §10.8.6）
+
+用两份 4.4 内核做对照：
+`/tmp/opencode/stock_vmlinux.elf`（3.4.5，带符号）和
+`/tmp/opencode/kernel44.raw`（3.4.67，装载基址 0xc0008000，出货 4.4 boot）。
+
+### 14.1 i2c 地址：board info 必须写 0x18，不能写 0x0c
+
+4.4 `FM50AF_i2c_probe`（stock_vmlinux.elf @0xc03a0590）：
+
+```
+c03a05ac: ldrh r3, [r6, #2]    ; client->addr = 0x18
+c03a05b8: lsr  r3, r3, #1      ; >> 1 -> 0x0c
+c03a05c0: strh r3, [r6, #2]    ; 回写
+```
+
+8.1 源码 `FM50AF_i2c_probe()` 里也是同一句：
+
+```c
+g_pstFM50AF_I2Cclient->addr = g_pstFM50AF_I2Cclient->addr >> 1;
+```
+
+即：`kd_lens_dev` 的 `addr` 是 **8 位写地址 0x18**，probe 再右移成 7 位 0x0c，
+`mt_i2c_xfer` 最后 `addr << 1` 上总线（wire 0x18）。
+
+**教训**：2026-12-02 曾把 board info 直接改成 0x0c，结果 probe 再右移成
+0x06，i2c 全部 NACK（dmesg 里 `FM50AF: I2C send failed!!`）。
+这与“模块直写 0x0c ACK”不矛盾：模块的 `i2c_msg.addr=0x0c` 也会被
+`addr << 1` 成 wire 0x18。board info 已改回 0x18。
+
+### 14.2 开机的 4 条命令：之前漏了 `a4 84`
+
+4.4 `FM50AF_Open` @0xc0463d74 从静态表 `0xc0716360` 依次发 **4 条** 2 字节命令：
+
+```
+表内容: 94 46 00 00 | 9c 6e 00 00 | a4 84 00 00 | 8c 63 00 00
+发送顺序: 94 46 -> 9c 6e -> a4 84 -> 8c 63
+```
+
+（代码：`ldrh` 取表中 4 个 halfword，分别写入栈上 4 个 2 字节缓冲，
+再连调 4 次 `i2c_master_send(..., 2)`。）
+
+§10.8.4 当时只抄了 3 条（`94 46`、`9c 6e`、`8c 63`），**漏了 `a4 84`**。
+这条很可能就是 VCM 进入工作模式/伺服使能的关键：缺了它，i2c 仍然 ACK、
+寄存器回显正常，但镜片不动（与用户观察完全一致）。
+已在 `FM50AF.c` 里补上，顺序与 4.4 一致。
+
+### 14.3 `moveFM50AF` 的其余逻辑与 8.1 源码一致
+
+4.4 `FM50AF_Ioctl` 的 MOVETO 分支（kernel44.raw @0xc0463fa8）：
+
+```
+if (pos > MACRO || pos < INF) return -EINVAL;
+if (Opened == 1) { 读回 InitPos;  Curr = InitPos;  Opened = 2; }
+if (Curr == pos) return 0;
+g_u4TargetPosition = pos;
+s4FM50AF_WriteReg(pos);      // 只有写成功才 Curr = Target
+```
+
+与 8.1 源码一致。写格式 §10.8.4 已核对为 `{0xC4|((d>>8)&3), d&0xFF}`。
+
+## 15. AF 修复完成（2026-12-02，实机确认）
+
+### 15.1 最终根因
+
+原厂 4.4 `FM50AF_Open` 会发 **4 条**开机命令：
+
+```
+94 46 → 9c 6e → a4 84 → 8c 63
+```
+
+8.1 驱动/之前的补丁只有 3 条，漏了 `a4 84`。缺它时：
+
+- i2c 每次写都 ACK；
+- DAC 寄存器能回读（`rd2` 回显刚写的字节）；
+- 但 **VCM 不进入工作模式，镜片不动**；
+- `AfMgr::doAF()` 的 `moveMCU` 位置只是软件变量，所以日志里的
+  `[moveMCU] 120→788→120` 是“假的位置”。
+
+补上 `a4 84` 后，AF 扫描时镜片真实移动，点击/快门对焦正常（用户实机确认）。
+
+### 15.2 内核最终状态
+
+`android_kernel_lenovo_b8000-new`：
+
+```
+24707ea2ec8 camera: send the 4th FM50AF open command (a4 84) so the VCM actually moves
+ce39d78fb69 camera: allow re-opening /dev/FM50AF so AF survives a second camera session
+727587eebb4 camera: write the FM50AF DAC in the vendor 4.4 format so AF works
+```
+
+要点（三处缺一不可）：
+
+1. 写格式 `{0xC4|((d>>8)&3), d&0xFF}`（`727587e`）；
+2. 允许重复打开 `/dev/FM50AF`（`ce39d78`）；
+3. 开机 4 条命令，含 `a4 84`（`24707ea`）。
+
+`kd_lens_dev` 必须是 8 位地址 `0x18`：`FM50AF_i2c_probe()` 会 `addr >>= 1`
+成 7 位 `0x0c`，`mt_i2c_xfer` 再 `<<1` 上总线（wire 0x18）。写成 `0x0c` 会
+变成 0x06，i2c 全 NACK（见 §14.1）。
+
+### 15.3 工作 boot
+
+- `b8000-work/backups/boot-6M-20261202-af-a484.img`
+- md5 `19efd86791a822116d9883bd28fe945e`
+
+### 15.4 桥/App 侧
+
+- 原厂 App 触控/快门都是 `focus-mode=auto` + `focus-areas` +
+  `autoFocus()`，不设置 `fullscan`/`manual`（§13）；
+- 之前 proxy 里的 `macro → auto` “踢一脚”实验**已从源码移除**
+  （`b8000-work/poc/camera44/bridge/camera_proxy.c` 已恢复为直接
+  `autoFocus`）；最终修复只在内核，proxy 不需要额外动作。
+
+### 15.5 复现/验证步骤
+
+1. 刷 `boot-6M-20261202-af-a484.img`（mmcblk0 @0x2180000，
+   `bs=512 seek=68608 count=12288`）；
+2. 打开相机，点取景框；
+3. `dmesg | grep FM50AF` 应看到 `wr 120/135/150/.../788/...`；
+4. 镜片应有可见/可听动作，画面在点击位置附近变清晰（由用户判断）。

@@ -1,0 +1,17 @@
+# 8.1 camera provider 2.4。
+#
+# 设备上的 camera HAL 由 HAL1 proxy (/system/vendor/lib/hw/camera.default.so)
+# 提供，proxy 转发给 camera44-host 里的原厂 4.4.2 HAL。
+#
+# 注意：
+#  - 内核 3.4 没有 /dev/cpuset/camera-daemon，writepid 用 stune；
+#  - 显式 seclabel，避免手工部署的文件标签是 unlabeled 时 init 算不出域、
+#    把服务静默 disable（详见 camera44-host.rc）。
+service camera-provider-2-4 /vendor/bin/hw/android.hardware.camera.provider@2.4-service
+    class hal
+    user cameraserver
+    group audio camera input drmrpc
+    seclabel u:r:init:s0
+    ioprio rt 4
+    capabilities SYS_NICE
+    writepid /dev/stune/foreground/tasks
