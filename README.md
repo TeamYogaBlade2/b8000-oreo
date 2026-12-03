@@ -30,7 +30,8 @@
 | 传感器（BMA056 加速度） | ✅ 加速度/磁力/光感已上报；自动旋转可用（见 `../device/lenovo/b8000/SENSOR.md`、`archive/display-gpu/GPU-ROTATION-RE.md` §9） |
 | 振动（MT6320 PMIC） | ✅ 框架 → HIDL `android.hardware.vibrator@1.0` → legacy HAL → `/sys/class/timed_output/vibrator/enable` 全链路；`cmd vibrator` 和应用振动可用（见 `../device/lenovo/b8000/VIBRATOR.md`） |
 | 摄像头（后置 A5142） | 🚧 内核/节点就绪；HAL1 桥已能枚举+单张拍照，但连续 preview 会崩 MTK HAL；2026-11-25 已整体回滚，见 `CAMERA-PORT.md` §7、`poc/camera44/ROLLBACK.md` |
-| GPS / FM | 未做 |
+| GPS（MT6628） | ✅ 4.4 `gps.default.so` + `mnld`/`libmnlp` 走 8.1 gnss passthrough；框架链路验证通过，室外可搜星定位。AGPS 暂停（`../device/lenovo/b8000/GPS.md` §11） |
+| FM | 未做 |
 
 > **Git 规则**：只允许本地 `commit`；**禁止 `git push` / `repo upload` /
 > 任何远端写操作**。需要备份时用本地 branch/tag。

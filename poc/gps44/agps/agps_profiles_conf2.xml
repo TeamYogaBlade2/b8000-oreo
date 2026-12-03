@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  MTK 4.4 mtk_agpsd 读取的 v2 schema（与 Android 9+ 的写法不同）：
+    - 布尔属性必须是 yes / no，不是 true / false；
+    - supl_log 也是 yes/no；
+    - 当前 profile 用 cur_supl_profile（复数 supl_profiles 是备选列表）。
+  放置位置（按优先级）：
+    /data/agps_supl/agps_profiles_conf2.xml
+    /etc/agps_profiles_conf2.xml
+  下面用千寻 FindNow：7276 是非 TLS，不需要证书；7275 是 TLS，
+  证书自签、且国内可用率不稳定。
+-->
+<mtk_agps_profiles maj_ver="1" min_ver="2">
+    <agps_setting
+        agps_enable="yes"
+        agps_protocol="0"
+        gpevt="no" />
+    <cp_setting
+        molr_pos_method="1"
+        external_addr_enable="no"
+        external_addr="0123456789*#+"
+        mlc_number_enable="no"
+        mlc_number="0123456789*#+"
+        cp_auto_reset="no" />
+    <up_setting
+        ca_enable="no"
+        ni_request="yes"
+        roaming="no"
+        cdma_preferred="0"
+        pref_method="1"
+        supl_version="2"
+        supl_log="yes"
+        msa_enable="yes"
+        msb_enable="yes"
+        ecid_enable="yes"
+        otdoa_enable="no"
+        qop_hacc="22"
+        qop_vacc="0"
+        qop_loc_age="0"
+        qop_delay="0" />
+    <cur_supl_profile
+        name="qxwz"
+        addr="supl.qxwz.com"
+        port="7276"
+        tls="no"
+        mcc_mnc=""
+        app_id=""
+        provider_id=""
+        default_apn=""
+        optional_apn=""
+        optional_apn_2=""
+        address_type="" />
+</mtk_agps_profiles>
