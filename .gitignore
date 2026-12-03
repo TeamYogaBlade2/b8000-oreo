@@ -17,3 +17,20 @@ tombstones/
 
 # built probe binaries (sources are tracked)
 shim/b8000-*
+
+# local data/screenshots (not sources)
+backup/
+issue-shots/
+__pycache__/
+# camera44 PoC build outputs
+poc/camera44/bridge/out/
+poc/camera44/lens_mod/*.o
+poc/camera44/lens_mod/*.ko
+poc/camera44/lens_mod/*.mod.c
+poc/camera44/lens_mod/.*.cmd
+poc/camera44/lens_mod/.tmp_versions/
+poc/camera44/lens_mod/Module.symvers
+poc/camera44/lens_mod/modules.order
+# duplicate of device/lenovo/b8000/prebuilt/gps
+poc/gps44/libmnlp_mt6628
+poc/gps44/mnld
