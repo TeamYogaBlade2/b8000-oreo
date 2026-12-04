@@ -66,6 +66,7 @@ camera44-host        (本目录 camera44_host.c，私有 4.4 库环境)
 /system/vendor/bin/camera44_host                        0755
 /system/vendor/bin/hw/android.hardware.camera.provider@2.4-service 0755
 /system/vendor/lib/hw/camera.default.so                 0644
+/system/etc/media_profiles.xml                          0644
 /system/vendor/etc/init/camera44-host.rc                0644
 /system/vendor/etc/init/camera-provider-2-4.rc          0644
 /system/vendor/manifest.xml（加 ICameraProvider/legacy/0 条目）
@@ -77,18 +78,38 @@ camera44-host        (本目录 camera44_host.c，私有 4.4 库环境)
 第一次 `open()` 时 fork/exec 它（带 `LD_LIBRARY_PATH/LD_PRELOAD`），
 宿主 `main()` 立刻 `unsetenv` 这两个变量（避免污染 crash_dump32）。
 
-## 当前状态（2026-12-03）
+## 当前状态（2026-12-04）
 
 **已部署并可用**：provider 2.4 + 本 proxy + `/system/vendor/bin/camera44_host`
-+ `/data/cam44` 的 4.4 闭包。Camera App 的预览、2560×1920 拍照、触控对焦
-都正常（见 `../../../CAMERA-PORT.md` §0）。
++ `/data/cam44` 的 4.4 闭包 + `/system/etc/media_profiles.xml`。
+Camera App 的预览、2560×1920 拍照、触控对焦、720p（1280×720）H.264+AAC
+录像都正常（见 `../../../CAMERA-PORT.md` §0/§0.1）。720p 已走 4.4 MTK
+硬编码器（`libMtkOmxVenc.so`，实测约 22 fps，CPU 占用极低）；软编码器
+`OMX.google.h264.encoder` 仍在列表里可回退。
 
-**录像未实现**：本 proxy 的 `start_recording` / `stop_recording` /
-`recording_enabled` / `release_recording_frame` 仍是空桩（没有 RPC 到
-host），系统里也缺 `/system/etc/media_profiles.xml`。视频帧的 timestamped
-data 通路其实已经接好（host `host_data_ts()` → `EVT_DATA_TS` →
-`g_data_ts_cb`），补录像主要是补 RPC、profile 和帧内存回收，详见
-`../../../CAMERA-PORT.md` §0.1。
+**录像要点**（细节和踩坑记录见 `../../../CAMERA-PORT.md` §0.1）：
+
+- proxy 的 `start/stop/recording_enabled/release_recording_frame` 已改成
+  RPC 到 host；`recording_enabled` 用 proxy 自己的 `g_recording` 回答
+  （MTK HAL 未录像时也返回 1）。
+- proxy 的视频帧池是 **A/B 两组、每组 8 个**，每次 `start_recording` 切换
+  一组。停止时 encoder 里没归还的帧会永久占住 slot；不切换的话，几轮录像
+  后可用 slot 不够编码器启动流水线，puller 会卡在 `CameraSource::read()`，
+  停止时 `setStopTimeUs()` 同步等 puller → ANR。旧组迟到的 release 指向
+  旧内存，当前组不匹配，直接忽略。
+- proxy 必须拒绝 `store_meta_data_in_buffers(true)`，让 8.1 回落到
+  `DATA_CALLBACK_YUV`；否则编码器被配成 native-handle 输入，创建就失败。
+- host 每帧拷完立刻调 4.4 HAL 的 `release_recording_frame(data->data)`；
+  不还 buffer 的话 MTK HAL 发 10 帧就停，停止录制会 ANR。
+- host 的 `get_memory` 必须 mmap `fd >= 0` 的 ION/ashmem（MTK 4.4 的
+  video/preview buffer 都是它分配好传 fd 过来的）；忽略 fd 会得到全 0 帧
+  （录像纯绿）。
+- MTK 的 `yuv420p` 实际是 YV12，proxy 在转发前交换两个色度平面成 I420，
+  颜色才对。
+- 录像对焦：4.4 HAL 的 `focus-mode-values` 不含 `continuous-video`，而
+  LegacyCamera 只有看到它才会设置；proxy 在 `get_parameters()` 里把它追加
+  进列表并原样透传（`continuous-picture` 仍改写成 `auto` 给照片点击对焦），
+  录像才会走 MTK 的 CAF（内部 mode 3 / runAFC）。
 
 > 2026-11-25 的历史状态是「未部署、设备已回滚」，那一轮的记录见
 > `../ROLLBACK.md`，不要当成现状。

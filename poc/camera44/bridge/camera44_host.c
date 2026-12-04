@@ -37,6 +37,11 @@ extern int usleep(unsigned int usec);
 extern void _exit(int status);
 extern int unsetenv(const char *name);
 extern int __system_property_set(const char *key, const char *value);
+extern void *mmap(void *addr, size_t len, int prot, int flags, int fd, long off);
+#define PROT_READ 1
+#define PROT_WRITE 2
+#define MAP_SHARED 1
+#define MAP_FAILED ((void *)-1)
 static void *(*g_preview_window)(void);
 /* preview 状态跟踪：8.1 的 HAL1 调用序列有两个问题：
  *  1) start_preview 在 set_preview_window 之前（标准 HAL1 是反的），
@@ -269,15 +274,36 @@ static camera_memory_t *host_get_memory(int fd, size_t size, unsigned int num,
 					void *user)
 {
 	camera_memory_t *mem;
-	(void)fd;
-	(void)num;
+	void *p = 0;
+	size_t total;
+
 	(void)user;
 	if (!size)
 		size = 1;
+	if (num < 1)
+		num = 1;
+	total = size * num;
+	printf("host: get_memory fd=%d size=%lu num=%u\n", fd,
+	       (unsigned long)size, num);
+	if (fd >= 0) {
+		p = mmap(0, total, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+		if (p == MAP_FAILED) {
+			printf("host: get_memory mmap fd=%d total=%lu failed\n", fd,
+			       (unsigned long)total);
+			p = 0;
+		} else {
+			printf("host: get_memory mapped fd=%d total=%lu at %p\n", fd,
+			       (unsigned long)total, p);
+		}
+	}
+	if (!p)
+		p = malloc(total);
 	mem = malloc(sizeof(*mem));
-	if (!mem)
+	if (!mem) {
+		free(p);
 		return 0;
-	mem->data = malloc(size);
+	}
+	mem->data = p;
 	if (!mem->data) {
 		free(mem);
 		return 0;
@@ -362,6 +388,9 @@ static void host_data(int32_t msg_type, const camera_memory_t *data,
 	evt_push(EVT_DATA, (u32)msg_type, index, data->data, (u32)data->size);
 }
 
+static long g_vf_released;
+static int g_vf_dumped;
+
 static void host_data_ts(long long timestamp, int32_t msg_type,
 			 const camera_memory_t *data, unsigned int index,
 			 void *user)
@@ -372,6 +401,23 @@ static void host_data_ts(long long timestamp, int32_t msg_type,
 	if (!data || !data->data)
 		return;
 	len = (u32)data->size;
+	if (!g_vf_dumped) {
+		u32 i;
+		int fd;
+
+		g_vf_dumped = 1;
+		printf("host: vframe first32:");
+		for (i = 0; i < 32 && i < len; i++)
+			printf(" %02x", ((const u8 *)data->data)[i]);
+		printf("\n");
+		fd = open("/data/local/tmp/vframe_host.bin",
+			  0x241 /*O_WRONLY|O_CREAT|O_TRUNC*/, 0666);
+		if (fd >= 0) {
+			full_write(fd, data->data, len);
+			close(fd);
+			printf("host: vframe dumped %u bytes\n", len);
+		}
+	}
 	buf = malloc(len + 8);
 	if (!buf)
 		return;
@@ -380,6 +426,15 @@ static void host_data_ts(long long timestamp, int32_t msg_type,
 	printf("host: data_ts type=0x%x index=%u size=%u\n", msg_type, index, len);
 	evt_push(EVT_DATA_TS, (u32)msg_type, index, buf, len + 8);
 	free(buf);
+	/* 必须把 4.4 HAL 的录像 buffer 还回去。数据已经拷进 socket，立刻释放
+	 * 是安全的；不释放的话 MTK HAL 的录像 ring 用满（实测 10 帧）就不再
+	 * 回调，CameraSource 永远等不到帧，MediaRecorder.stop() 也会死锁。
+	 * 4.4 framework 的传参就是 IMemory::pointer()（即 data->data）。 */
+	if (g_dev && g_dev->ops && g_dev->ops->release_recording_frame) {
+		g_dev->ops->release_recording_frame(g_dev, data->data);
+		if (!(++g_vf_released % 60))
+			printf("host: released %ld video frames\n", g_vf_released);
+	}
 }
 
 /* ---- HAL loading ---- */
@@ -820,6 +875,38 @@ static int handle_client(int fd)
 		send_reply(fd, r, 0, 0);
 		break;
 	}
+
+	case CMD_START_RECORDING: {
+		int r = -1;
+
+		if (g_dev && g_dev->ops && g_dev->ops->start_recording)
+			r = g_dev->ops->start_recording(g_dev);
+		printf("host: start_recording=%d\n", r);
+		send_reply(fd, r, 0, 0);
+		break;
+	}
+
+	case CMD_STOP_RECORDING:
+		if (g_dev && g_dev->ops && g_dev->ops->stop_recording)
+			g_dev->ops->stop_recording(g_dev);
+		printf("host: stop_recording\n");
+		send_reply(fd, 0, 0, 0);
+		break;
+
+	case CMD_RECORDING_ENABLED: {
+		int r = 0;
+
+		if (g_dev && g_dev->ops && g_dev->ops->recording_enabled)
+			r = g_dev->ops->recording_enabled(g_dev);
+		send_reply(fd, r, 0, 0);
+		break;
+	}
+
+	case CMD_RELEASE_RECORDING_FRAME:
+		/* proxy 侧用 buffer 池管理帧内存；4.4 HAL 的内存由
+		 * host_get_memory 管，这里不需要再回调 HAL。 */
+		send_reply(fd, 0, 0, 0);
+		break;
 
 	case CMD_PING:
 		send_reply(fd, 0x1234, 0, 0);

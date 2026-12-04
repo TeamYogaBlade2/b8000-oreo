@@ -33,6 +33,7 @@ extern int dup2(int oldfd, int newfd);
 extern int open(const char *path, int flags, int mode);
 extern void _exit(int status);
 extern int usleep(unsigned int usec);
+extern long time(long *t);
 
 #define SOCK_NAME "camera44"
 #define SOCK_ADDRLEN (2 + 1 + 9)
@@ -228,6 +229,136 @@ static camera_data_callback g_data_cb;
 static camera_data_timestamp_callback g_data_ts_cb;
 static camera_request_memory g_get_memory;
 static void *g_cb_user;
+
+/* 录像帧缓冲池：g_get_memory() 每创建一个 heap，provider 的
+ * CameraDevice::mMemoryMap 都会记住它（直到关相机），所以不能每帧新建。
+ *
+ * 用 A/B 两组池，每次 start_recording 切换一组：
+ *  - 停止录像时 encoder 里可能还有 1~N 帧没归还（MediaCodecSource 停的时候
+ *    会丢掉尚未处理的输入），这些 slot 会永远留在 in_use；
+ *  - 如果下一次录像复用同一组，可用 slot 变少。实测只剩 3 个时，Google
+ *    H.264 软编码器凑不够启动流水线，一帧输出都没有，puller 卡在
+ *    CameraSource::read()，停止时 setStopTimeUs() 同步等 puller → ANR。
+ *  - 切到另一组后，旧会话迟到的 release 指向旧组的内存，vpool_release
+ *    只扫描当前组，直接忽略，不会把新会话在用的 slot 误标为空闲。
+ *  - 旧组的内存不释放（provider 的 mMemoryMap 还持有），两组轮流复用。
+ *
+ * 另外加一个看门狗：720p 下软编码器只有 ~9 fps，CPU 被别的应用抢时会
+ * 偶尔完全卡住（实测 VLC 在后台时触发），此时池满、puller 卡在 read，
+ * 停止就死锁。若连续 2 秒没有 release，允许池超过正常上限、每秒再放
+ * 一个 slot（最多到 VIDEO_POOL_HARD），让 read 能返回、puller 能处理
+ * setStopTimeUs，至少保证“能停下来”。 */
+#define VIDEO_POOL_MAX 8	/* 正常按需增长的上限（每组） */
+#define VIDEO_POOL_HARD 24	/* 编码器卡死时看门狗允许长到的上限 */
+
+static struct video_buf {
+	camera_memory_t *mem;
+	size_t size;
+	int in_use;
+} g_vpool_a[VIDEO_POOL_HARD], g_vpool_b[VIDEO_POOL_HARD];
+
+static int g_vpool_used_a, g_vpool_used_b;
+static struct video_buf *g_vpool = g_vpool_a;
+static int *g_vpool_used = &g_vpool_used_a;
+static long g_vf_last_rel, g_vf_last_grow;
+
+/* 录像帧计数（排查用） */
+static long g_vf_in, g_vf_fwd, g_vf_drop, g_vf_rel, g_vf_noslot, g_vf_gmfail;
+
+static void vf_stats(const char *tag)
+{
+	plog(tag);
+	plog_num2("P:vf in=", g_vf_in);
+	plog_num2("P:vf fwd=", g_vf_fwd);
+	plog_num2("P:vf drop=", g_vf_drop);
+	plog_num2("P:vf rel=", g_vf_rel);
+	plog_num2("P:vf noslot=", g_vf_noslot);
+	plog_num2("P:vf gmfail=", g_vf_gmfail);
+}
+
+/* 每次开始录像切到另一组；旧组里 in_use 的 slot 直接放弃（内存仍由
+ * provider 的 mMemoryMap 持有，但不再参与匹配）。 */
+static void vpool_new_session(void)
+{
+	int i;
+
+	if (g_vpool == g_vpool_a) {
+		g_vpool = g_vpool_b;
+		g_vpool_used = &g_vpool_used_b;
+	} else {
+		g_vpool = g_vpool_a;
+		g_vpool_used = &g_vpool_used_a;
+	}
+	for (i = 0; i < *g_vpool_used; i++)
+		g_vpool[i].in_use = 0;
+	g_vf_last_rel = time(0);
+	g_vf_last_grow = 0;
+	vf_stats("P:vpool new session\n");
+}
+
+static camera_memory_t *vpool_acquire(size_t n)
+{
+	int i, slot;
+	long now;
+
+	for (i = 0; i < *g_vpool_used; i++) {
+		if (g_vpool[i].mem && !g_vpool[i].in_use &&
+		    g_vpool[i].size >= n) {
+			g_vpool[i].in_use = 1;
+			return g_vpool[i].mem;
+		}
+	}
+	if (*g_vpool_used >= VIDEO_POOL_HARD) {
+		g_vf_noslot++;
+		return 0;
+	}
+	if (*g_vpool_used >= VIDEO_POOL_MAX) {
+		now = time(0);
+		if (now - g_vf_last_rel < 2) {
+			g_vf_noslot++;
+			return 0;
+		}
+		/* 卡住了：每秒最多扩一个，给 puller 一点帧让它能处理停止消息 */
+		if (g_vf_last_grow && now - g_vf_last_grow < 1) {
+			g_vf_noslot++;
+			return 0;
+		}
+		g_vf_last_grow = now;
+		plog_num2("P:vpool watchdog grow used=",
+			  (long)(*g_vpool_used + 1));
+	}
+	slot = *g_vpool_used;
+	g_vpool[slot].mem = g_get_memory(-1, n, 1, g_cb_user);
+	if (!g_vpool[slot].mem || !g_vpool[slot].mem->data) {
+		g_vf_gmfail++;
+		plog_num2("P:vpool get_memory fail n=", (long)n);
+		plog_num2("P:vpool mem=", (long)g_vpool[slot].mem);
+		return 0;
+	}
+	(*g_vpool_used)++;
+	g_vpool[slot].size = n;
+	g_vpool[slot].in_use = 1;
+	plog_num2("P:vpool new slot=", slot);
+	plog_num2("P:vpool size=", (long)n);
+	plog_num2("P:vpool data=", (long)g_vpool[slot].mem->data);
+	return g_vpool[slot].mem;
+}
+
+static void vpool_release(const void *opaque)
+{
+	int i;
+
+	for (i = 0; i < *g_vpool_used; i++) {
+		u8 *base = g_vpool[i].mem ? (u8 *)g_vpool[i].mem->data : 0;
+
+		if (base && (const u8 *)opaque >= base &&
+		    (const u8 *)opaque < base + g_vpool[i].size) {
+			g_vpool[i].in_use = 0;
+			g_vf_last_rel = time(0);
+			return;
+		}
+	}
+}
 
 static int gralloc_open_mod(void)
 {
@@ -554,21 +685,96 @@ static void event_dispatch(u32 type, u32 a, u32 b, u32 len, int fd)
 		long long ts = 0;
 		u32 n;
 
-		if (!g_data_ts_cb || !g_get_memory)
+		g_vf_in++;
+		if (!g_data_ts_cb || !g_get_memory) {
+			g_vf_drop++;
+			vf_stats("P:no cb/getmem\n");
+			/* 必须把负载读掉，否则事件流错位 */
+			{
+				u8 tmp[256];
+				u32 left = len;
+
+				while (left) {
+					u32 chunk = left < sizeof(tmp) ? left : sizeof(tmp);
+					if (full_read(fd, tmp, chunk))
+						return;
+					left -= chunk;
+				}
+			}
 			return;
+		}
 		if (len < 8)
 			return;
 		if (full_read(fd, &ts, 8))
 			return;
 		n = len - 8;
-		mem = g_get_memory(-1, n, 1, g_cb_user);
-		if (!mem || !mem->data)
-			return;
-		if (full_read(fd, mem->data, n)) {
-			mem->release(mem);
+		mem = vpool_acquire(n);
+		if (!mem) {
+			/* 没有空闲 buffer：丢掉这一帧，别阻塞事件线程 */
+			u8 tmp[256];
+			u32 left = n;
+
+			g_vf_drop++;
+			while (left) {
+				u32 chunk = left < sizeof(tmp) ? left : sizeof(tmp);
+				if (full_read(fd, tmp, chunk))
+					return;
+				left -= chunk;
+			}
+			if (!(g_vf_in % 30))
+				vf_stats("P:vf pool full\n");
 			return;
 		}
+		if (full_read(fd, mem->data, n)) {
+			vpool_release(mem->data);
+			return;
+		}
+		/* MTK 4.4 的 "yuv420p" 实际是 YV12（Y V U），8.1 CameraSource
+		 * 按 video-frame-format=yuv420p 把它当 OMX YUV420Planar（Y U V）
+		 * 交给编码器，颜色会 U/V 对调（橙变蓝）。这里把两个色度平面
+		 * 交换成 I420。 */
+		if (n >= 6 && (n % 6) == 0) {
+			u32 ys = n * 2 / 3;
+			u32 cs = n / 6;
+			u32 i;
+			u8 *p = (u8 *)mem->data + ys;
+
+			for (i = 0; i < cs; i++) {
+				u8 t = p[i];
+				p[i] = p[cs + i];
+				p[cs + i] = t;
+			}
+		}
+		{
+			static int dumped;
+			if (!dumped) {
+				int f;
+				u32 i;
+				char hex[3 * 16 + 2];
+				static const char hx[] = "0123456789abcdef";
+
+				dumped = 1;
+				f = open("/data/misc/camera/vframe_proxy.bin",
+					 0x241 /*O_WRONLY|O_CREAT|O_TRUNC*/, 0666);
+				if (f >= 0) {
+					write(f, mem->data, n);
+					close(f);
+				}
+				for (i = 0; i < 16 && i < n; i++) {
+					hex[i * 3] = hx[((u8 *)mem->data)[i] >> 4];
+					hex[i * 3 + 1] = hx[((u8 *)mem->data)[i] & 0xf];
+					hex[i * 3 + 2] = ' ';
+				}
+				hex[i * 3] = 0;
+				plog("P:vframe first16=");
+				plog(hex);
+				plog("\n");
+			}
+		}
+		g_vf_fwd++;
 		g_data_ts_cb(ts, (int32_t)a, mem, b, g_cb_user);
+		if (!(g_vf_in % 30))
+			vf_stats("P:vf tick\n");
 		return;
 	}
 	/* unknown: drain */
@@ -650,6 +856,8 @@ static int px_set_preview_window(camera_device_t *dev, void *window)
 	return r;
 }
 
+static int g_recording;
+
 static void px_set_callbacks(camera_device_t *dev, camera_notify_callback n,
 			     camera_data_callback d,
 			     camera_data_timestamp_callback ts,
@@ -661,7 +869,12 @@ static void px_set_callbacks(camera_device_t *dev, camera_notify_callback n,
 	g_data_ts_cb = ts;
 	g_get_memory = gm;
 	g_cb_user = user;
+	g_recording = 0; /* 新 camera session：清掉上次遗留的录像状态 */
 	printf("camera44-proxy: set_callbacks\n");
+	plog_num2("P:cb notify=", (long)n);
+	plog_num2("P:cb data=", (long)d);
+	plog_num2("P:cb ts=", (long)ts);
+	plog_num2("P:cb getmem=", (long)gm);
 	start_event_thread();
 }
 
@@ -708,31 +921,62 @@ static int px_preview_enabled(camera_device_t *dev)
 static int px_store_meta(camera_device_t *dev, int enable)
 {
 	(void)dev;
-	(void)enable;
+	plog_num2("P:store_meta enable=", enable);
+	/* 本桥只传 YUV 数据回调，没有 gralloc metadata 句柄。必须拒绝
+	 * metadata 模式，否则 CameraSource 会用 VIDEO_BUFFER_MODE_DATA_CALLBACK_METADATA，
+	 * 把编码器配成 native-handle 输入，随后 setupVideoEncoder 直接失败
+	 * （OMX google.h264.encoder 0x80001001 / b/77486542）。
+	 * 返回错误后 CameraSource 会回落到 VIDEO_BUFFER_MODE_DATA_CALLBACK_YUV。 */
+	if (enable)
+		return -1;
 	return 0;
 }
 
+/* MTK 4.4 HAL 的 recording_enabled() 在未录像时也返回 1，
+ * CameraClient::startRecordingMode() 看到 1 就直接返回，永远不调
+ * start_recording。这里用 proxy 自己的状态回答 framework：
+ * start 成功后才返回 1，stop 后回到 0。 */
+
 static int px_start_recording(camera_device_t *dev)
 {
+	int r;
+
 	(void)dev;
-	return 0;
+	printf("camera44-proxy: start_recording\n");
+	vpool_new_session();
+	r = rpc(CMD_START_RECORDING, 0, 0, 0, 0, 0);
+	plog_num2("P:start_recording ret=", r);
+	vf_stats("P:after start\n");
+	if (!r)
+		g_recording = 1;
+	return r;
 }
 
 static void px_stop_recording(camera_device_t *dev)
 {
 	(void)dev;
+	printf("camera44-proxy: stop_recording\n");
+	plog("P:stop_recording enter\n");
+	vf_stats("P:before stop\n");
+	rpc(CMD_STOP_RECORDING, 0, 0, 0, 0, 0);
+	g_recording = 0;
+	vf_stats("P:after stop\n");
 }
 
 static int px_recording_enabled(camera_device_t *dev)
 {
 	(void)dev;
-	return 0;
+	plog_num2("P:recording_enabled=", g_recording);
+	return g_recording;
 }
 
 static void px_release_recording_frame(camera_device_t *dev, const void *opaque)
 {
 	(void)dev;
-	(void)opaque;
+	g_vf_rel++;
+	if (!(g_vf_rel % 30))
+		vf_stats("P:vf rel tick\n");
+	vpool_release(opaque);
 }
 
 static int px_auto_focus(camera_device_t *dev)
@@ -777,7 +1021,11 @@ static const char *fix_focus_mode(const char *params, char *buf, unsigned long n
 			continue;
 		}
 		v = p + sizeof(key) - 1;
-		if (strncmp(v, "continuous-", 11) != 0) {
+		/* 只把 continuous-picture 改成 auto（照片点击对焦需要一次完整
+		 * 扫描）。continuous-video 必须原样透传给 4.4 HAL，录像时才能走
+		 * MTK 的连续对焦（内部 mode 3 / runAFC）；以前连它一起改成 auto，
+		 * 结果录像只做一次 AF、不再跟踪，看起来就是“录像没有对焦”。 */
+		if (strncmp(v, "continuous-picture", 18) != 0) {
 			p += sizeof(key) - 1;
 			continue;
 		}
@@ -808,7 +1056,7 @@ static int px_set_parameters(camera_device_t *dev, const char *params)
 	if (buf) {
 		p = fix_focus_mode(params, buf, 8192);
 		if (p != params)
-			printf("camera44-proxy: focus-mode continuous-* -> auto\n");
+			printf("camera44-proxy: focus-mode continuous-picture -> auto\n");
 	}
 	printf("camera44-proxy: set_parameters(%lu bytes)\n",
 	       (unsigned long)strlen(p));
@@ -816,6 +1064,44 @@ static int px_set_parameters(camera_device_t *dev, const char *params)
 	if (buf)
 		free(buf);
 	return r;
+}
+
+/* MTK 4.4 的 focus-mode-values 不含 continuous-video，但 HAL 内部映射表
+ * 支持（continuous-video → LIB3A mode 3 → runAFC）。AOSP LegacyCamera 的
+ * 录像模式只有在支持列表里看到 continuous-video 才会
+ * setFocusMode(CONTINUOUS_VIDEO)；不补这一项，录像就停在 auto，只做一次
+ * AF、不会跟踪。这里把它追加进支持列表。 */
+static char *expose_continuous_video(char *buf)
+{
+	static const char key[] = "focus-mode-values=";
+	char *p = strstr(buf, key);
+	char *e, *q, *nb;
+	size_t len;
+	int found = 0;
+
+	if (!p)
+		return buf;
+	p += sizeof(key) - 1;
+	e = p;
+	while (*e && *e != ';')
+		e++;
+	for (q = p; q + 16 <= e; q++) {
+		if (!strncmp(q, "continuous-video", 16)) {
+			found = 1;
+			break;
+		}
+	}
+	if (found)
+		return buf;
+	len = strlen(buf);
+	nb = malloc(len + 18);
+	if (!nb)
+		return buf;
+	memcpy(nb, buf, (size_t)(e - buf));
+	memcpy(nb + (e - buf), ",continuous-video", 17);
+	memcpy(nb + (e - buf) + 17, e, len - (size_t)(e - buf) + 1);
+	free(buf);
+	return nb;
 }
 
 static char *px_get_parameters(camera_device_t *dev)
@@ -848,8 +1134,20 @@ static char *px_get_parameters(camera_device_t *dev)
 	}
 	buf[rep.len] = 0;
 	close(fd);
+	buf = expose_continuous_video(buf);
+	if (!buf)
+		return 0;
 	printf("camera44-proxy: get_parameters -> %lu bytes\n",
 	       (unsigned long)strlen(buf));
+	{
+		static int dumped;
+		if (!dumped) {
+			dumped = 1;
+			plog("P:params=");
+			plog(buf);
+			plog("\n");
+		}
+	}
 	return buf;
 }
 

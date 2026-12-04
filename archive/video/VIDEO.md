@@ -23,6 +23,23 @@ MediaCodec / NuPlayer / Gallery
 `media_codecs.xml` 里 MTK AVC 必须排在 google include **之前**，否则
 NuPlayer 仍会选 `OMX.google.h264.decoder`。
 
+编码（2026-12-04 打通，详见 `b8000-work/CAMERA-PORT.md` §0.1）：
+
+```
+MediaRecorder / MediaCodec (camera 录像)
+  -> media.codec 服务
+  -> libstagefrighthw.so -> libMtkOmxCore.so
+  -> libMtkOmxVenc.so          (OMX.MTK.VIDEO.ENCODER.AVC)
+  -> libvcodecdrv.so / libvcodec_oal / libvcodec_utility
+  -> /dev/Vcodec
+```
+
+`libMtkOmxVenc.so` 必须用和 Vdec/vcodecdrv 同一 ROM 的版本
+（`/tmp/opencode/dump44/system.img`，186020 B，md5 `dd1f1033…`）；
+2014 年 `lenovo_b6000-8000_kernel_source/target_bin/system.img` 里的
+54 KB 版本 `DpBlitStream` 等 ABI 对不上。编码器不需要给
+ACodec/OMXNodeInstance 打补丁，720p 约 22 fps、`media.codec` 几乎不占 CPU。
+
 ## 2. 当前部署
 
 `/system/lib`：

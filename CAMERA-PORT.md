@@ -1,11 +1,11 @@
 # B8000 后置摄像头移植（HAL1 桥）—— 维护手册与历史记录
 
-> 最后更新：2026-12-03
+> 最后更新：2026-12-04
 >
-> **当前状态：相机已可用。** 8.1 provider 2.4 + HAL1 桥 + 按需 fork 的
-> 4.4 HAL 宿主，预览、拍照（2560×1920 JPEG）、触控对焦都已实机验证；
-> 只有 Camera1 API。**录像未实现**（桥的 recording 回调是空桩，且缺
-> `/system/etc/media_profiles.xml`），见 §0.1。
+> **当前状态：相机已可用（预览 / 拍照 / 对焦 / 录像）。** 8.1 provider 2.4
+> + HAL1 桥 + 按需 fork 的 4.4 HAL 宿主；预览、2560×1920 JPEG、触控对焦、
+> 720p（1280×720）H.264 + AAC 录像都已实机验证。只有 Camera1 API。
+> 录像的实现细节和已知限制见 §0.1（720p 走 Google 软编码器，约 10 fps）。
 >
 > 文中 §7.6、§8.7–§8.9 和 `poc/camera44/ROLLBACK.md` 是 2026-11-25 的
 > 回滚历史，已被 §9–§15 取代，**不要当成现状**。
@@ -14,7 +14,7 @@
 > 深度依赖 4.4 的 framework 库，不能直接塞进 8.1 的 camera provider；
 > 真正可走的路只有「4.4.2 HAL 独立进程 + 8.1 HAL1 桥」。
 
-## 0. 当前状态（2026-12-03 实机）
+## 0. 当前状态（2026-12-04 实机）
 
 | 项目 | 状态 |
 |---|---|
@@ -22,22 +22,27 @@
 | 设备节点 | ✅ `/dev/kd_camera_hw*`、`/dev/camera-*`、`/dev/CAM_CAL_DRV`、`/dev/FM50AF` |
 | 节点权限 | ✅ `b8000-camera.rc` 设成 `system:camera 0660` |
 | 8.1 camera provider 2.4 + HAL1 桥 | ✅ 已部署并运行 |
-| 应用预览 | ✅ Camera App 取景正常（2026-12-03 截图） |
-| 应用拍照 | ✅ 2560×1920 JPEG（2026-12-03 实拍 `IMG_20261203_173431.jpg`，679675 B） |
+| 应用预览 | ✅ Camera App 取景正常 |
+| 应用拍照 | ✅ 2560×1920 JPEG（2026-12-04 实拍 `IMG_20261204_102556.jpg`，1006670 B） |
 | 触控对焦 | ✅ 2026-12-02 修好内核 FM50AF（详见 §15） |
-| 录像 | ❌ 未实现（见 §0.1） |
+| 录像 | ✅ 720p（1280×720）H.264 + AAC，**MTK 硬编码器**（2026-12-04；实测约 22 fps，见 §0.1） |
 | Camera2 API | ❌ 设备是 HAL1，只有 Camera1 API |
 
-部署文件（2026-12-03 实机 md5）：
+部署文件（2026-12-04 实机 md5）：
 
 ```
 /system/vendor/bin/hw/android.hardware.camera.provider@2.4-service  be515893690568db036731f2b68ab1f8
 /system/vendor/lib/hw/android.hardware.camera.provider@2.4-impl.so   4d9b71ad13c5c65bce64d3eb8eabf3dd
-/system/vendor/lib/hw/camera.default.so                              b449b470d3eaf44c982d83b037ec9b7e   (HAL1 proxy)
+/system/vendor/lib/hw/camera.default.so                              f6deda9739c78d315ed6644e7d43be87   (HAL1 proxy)
 /system/vendor/lib/camera.device@1.0-impl.so                         5e9fe7cf947a9231cbd917328eabd07c
 /system/vendor/lib/camera.device@3.2-impl.so                         e20c17ea3dd9d4340d52018401080a90
 /system/vendor/lib/camera.device@3.3-impl.so                         d77054eab7bdaf2b383ca774dcf7a4ef
-/system/vendor/bin/camera44_host                                      6f06fd5d80b7d12cd28e3bcc84f0a1e4
+/system/vendor/bin/camera44_host                                      f407ee2f08af5bd7119832e24f950dbe
+/system/etc/media_profiles.xml                                        d93380cb068bfc2354cc0ab9a4343313
+/system/lib/libMtkOmxVenc.so                                          dd1f1033b252d7cf874e2ea03f55e817   (4.4 硬编码器)
+/system/lib/libstagefright_memutil.so                                 a202e9ddb38b3d3bc9ee2a9b934883ec
+/system/etc/mtk_omx_core.cfg                                          73a6107882541080394a0f220074ac61
+/system/etc/media_codecs.xml                                          fa19cfd79d512153a84d538c014766e6
 /system/etc/init/camera-provider-2-4.rc
 /system/vendor/manifest.xml                                          + ICameraProvider/legacy/0
 /data/cam44/                                                         4.4 依赖闭包 + camera.default.so（真 HAL）
@@ -48,43 +53,187 @@
 运行时用的是 `/system/vendor/bin/camera44_host`（proxy 里写死
 `/vendor/bin/camera44_host`）和 `/system/vendor/lib/hw/camera.default.so`。
 
-### 0.1 录像现状（2026-12-03）
+### 0.1 录像实现（2026-12-04 实机验证通过）
 
-**已验证：**
+**状态：** Camera App 可以录像并正常停止，生成可解码的 mp4：
+- 480p（640×480）：`VID_20261204_101651.mp4` 等，HAL 约 17 fps；
+- 720p（1280×720）：`VID_20261204_104425.mp4`，HAL 出 1,382,400 B/帧，
+  软编码器约 9–10 fps，`moov` 完整，抽帧与预览画面/颜色一致。
+同一会话里连续 4 次录像（含一次约 2 分钟）、以及录完再拍照都正常。
 
-- Camera App 能进入录像模式，取景正常（2026-12-03 截图）；
-- 点一次录制键后 `/sdcard/DCIM/Camera` 没有新增 mp4，进程没有崩溃
-  （只做过一次观察，尚未进一步定位是 MediaRecorder 还是 HAL）。
+**数据流：**
 
-**代码事实：**
+```
+4.4 HAL data_timestamp_callback(0x20, camera_memory_t)
+  → host_data_ts(): mmap 的 HAL 帧 → 拷进 socket 事件
+  → 立即 release_recording_frame(data->data) 还给 MTK HAL
+  → proxy EVT_DATA_TS: 4 个 buffer 的池 → YV12→I420 交换色度平面
+  → g_data_ts_cb() → 8.1 CameraSource::dataCallbackTimestamp
+  → MediaCodecSource 送 OMX.google.h264.encoder
+  → CameraSource::signalBufferReturned → releaseRecordingFrame
+  → proxy px_release_recording_frame → 池 buffer 复位
+```
 
-- `poc/camera44/bridge/camera_proxy.c` 的 `px_start_recording()` 直接
-  `return 0`，`px_stop_recording()` / `px_recording_enabled()` /
-  `px_release_recording_frame()` 都是空操作，**没有 RPC 到 host**；
-  也就是 MTK HAL 的 `start_recording` 从来没被调用过。
-- 视频帧的数据通路其实已经具备：`camera44_host.c` 已经把 4.4 HAL 的
-  timestamped data callback 接上了（`host_data_ts()` → `EVT_DATA_TS` →
-  proxy → `g_data_ts_cb`），proxy 侧也会用 `g_get_memory()` 分配并转发。
-- `/system/etc/media_profiles.xml`、`/vendor/etc/media_profiles.xml`
-  都不存在；8.1 的 `MediaProfiles` 只读 `/system|/vendor|/odm/etc`，
-  所以 `CamcorderProfile` / `MediaRecorder.setProfile()` 拿不到参数。
+**这次补的 7 个点（缺一个都录不成）：**
 
-**要做的事（按依赖顺序）：**
+1. `media_profiles.xml`：`device/lenovo/b8000/audio/media_profiles.xml`
+   打包到 `/system/etc/media_profiles.xml`（qcif/qvga/cif/480p/720p 条目），
+   否则 `CamcorderProfile.get()` 直接抛异常。App 的默认质量是
+   `QUALITY_720P`(5)（`pref_video_quality_default=5`），所以给 `720p`
+   条目后默认就录 1280×720；`h264` 的 `VideoEncoderCap` 上限也同步放到
+   1280×720/8 Mbps。
+2. proxy 补 `CMD_START_RECORDING` / `CMD_STOP_RECORDING` /
+   `CMD_RECORDING_ENABLED` / `CMD_RELEASE_RECORDING_FRAME` 四个 RPC；
+   host 调 4.4 HAL 的 `start_recording` / `stop_recording`。
+3. `recording_enabled()` 必须由 proxy 自己回答：MTK 4.4 HAL 在**没录像时
+   也返回 1**。`CameraClient::startRecordingMode()` 看到 1 就直接返回，
+   永远不调 `start_recording`；热相机路径里 `CameraClient::unlock()` 还会
+   因为 `recordingEnabled()` 为 1 拒绝解锁，导致后续 `reconnect` 拿不到
+   相机。proxy 用 `g_recording`（start 成功才置 1、stop 清 0、每次
+   `set_callbacks` 清 0）回答，并把它作为 `start_recording` 的返回值。
+4. `store_meta_data_in_buffers(true)` 必须拒绝（返回 `-1`）。8.1 的
+   CameraSource 会先试 `VIDEO_BUFFER_MODE_BUFFER_QUEUE`（CameraClient 直接
+   拒），再试 `DATA_CALLBACK_METADATA`；proxy 一旦答应 metadata，编码器会
+   被配成 native-handle 输入，`setupVideoEncoder()` 直接失败
+   （`OMX.google.h264.encoder`，`0x80001001` / `b/77486542`）。
+   拒掉之后 framework 回落到 `DATA_CALLBACK_YUV`，和我们传的裸 YUV 一致。
+5. host 必须把 4.4 HAL 的录像 buffer 还回去：
+   `host_data_ts()` 里拷完就调
+   `g_dev->ops->release_recording_frame(g_dev, data->data)`。4.4 framework
+   的 `releaseRecordingFrame()` 传的就是 `IMemory::pointer()`（即
+   `data->data`）。不还的话 MTK HAL 的录像 ring 用满（实测正好 10 帧）后
+   不再回调，CameraSource 永远等不到帧；此时点停止，
+   `StagefrightRecorder::stop()` 的 `setStopTimeUs()` 会同步等 puller，
+   而 puller 卡在 `CameraSource::read()` 等帧 → **ANR（Camera isn't
+   responding）**。
+6. `host_get_memory(fd, size, num)` 必须处理 `fd >= 0`：MTK 4.4 HAL 的
+   预览/录像 buffer 都是它自己分配好、把 ION/ashmem fd 交给 framework
+   映射的。老代码忽略 fd、另 malloc 一块，HAL 往自己的映射里写，我们读到
+   的全 0 —— 现象就是录像解码出来**纯绿**（Y=U=V=0）。现在 `fd >= 0`
+   时 `mmap(size*num, PROT_READ|PROT_WRITE, MAP_SHARED, fd, 0)`，`fd < 0`
+   才 malloc。日志 `host: get_memory fd=80 ... mapped ...` 可确认。
+7. 颜色：MTK 的 `video-frame-format=yuv420p` 实际是 **YV12（Y V U）**，
+   8.1 按 `OMX_COLOR_FormatYUV420Planar`（I420，Y U V）喂编码器，
+   橙/蓝会整体对调。proxy 在 `EVT_DATA_TS` 里把两个色度平面交换
+   （`ys = n*2/3, cs = n/6`），得到正确颜色。
 
-1. 加 `media_profiles.xml`（先给 640×480 / 720p H.264 + AAC 即可）；
-2. proxy 加 `CMD_START_RECORDING`/`CMD_STOP_RECORDING` 等 RPC，host 侧
-   调用 MTK HAL 的 `start_recording`/`stop_recording`；
-3. 处理视频帧内存生命周期：host 的 `host_get_memory()` 每次调用都
-   `malloc`（HAL 可能每帧要一次），而 `host_mem_release()` **故意不
-   free**（原因见 §7.4/§7.5 的堆损坏）。拍照/JPEG 量小可以泄漏，录像
-   30fps 会把内存吃光，需要给视频帧做 buffer 池或安全释放；
-4. 上机验证：录一个小文件、检查 host 的
-   `/data/local/tmp/frame_<type>.bin` dump（>1024 B 的 data 回调都会落盘，
-   视频帧对应 `frame_00000020.bin`）、确认文件能播放。
+**录像对焦（2026-12-04）：**
 
-**未验证：** MTK 4.4 HAL 在桥里的 video 通路是否稳定（preview 和 still
-都不走这条 data callback）。本机 logd 起不来，调试要靠 host 的
-`frame_*.bin`、`strace` 和临时文件日志。
+- 4.4 HAL 的 `focus-mode-values` 里**没有** `continuous-video`（只有
+  auto/macro/infinity/continuous-picture/manual/fullscan），LegacyCamera 的
+  录像模式只有在支持列表里看到它才会 `setFocusMode(CONTINUOUS_VIDEO)`，
+  所以以前录像一直停在 `auto`，只做一次 AF、不会跟踪。
+- proxy 现在在 `get_parameters()` 里把 `continuous-video` 追加进
+  `focus-mode-values`，并且只把 `continuous-picture` 改写成 `auto`（照片
+  点击对焦要一次完整扫描）；`continuous-video` 原样透传，4.4 HAL 走内部
+  mode 3 / `runAFC` 的连续对焦。
+- 实机日志已确认 host 收到 `focus-mode=continuous-video`，并回
+  `notify type=0x4 ext1=0/1`（AF 状态变化）；跟焦效果由用户目测。
+
+**录像方向（2026-12-04，与拍照 EXIF 同一思路）：**
+
+- 4.4 HAL 的 **video 帧相对 preview 上下翻转 180°**（sensor 倒装；拍照的
+  JPEG EXIF 由 proxy 的 `jpeg_fix_exif_orientation()` 固定为 3）。视频不能
+  转像素，应该写 **MP4 的旋转元数据**。
+- `packages/apps/LegacyCamera/src/com/android/camera/VideoCamera.java` 里
+  `mMediaRecorder.setOrientationHint(rotation)` 原来在设备平放
+  （`mOrientation == ORIENTATION_UNKNOWN`）时 rotation=0。已改成：后置相机
+  无条件 `rotation = (rotation + 180) % 360`（UNKNOWN 时默认 180）。
+- 验证：录出的 mp4 视频轨 `tkhd` 矩阵为 `a=e=-65536`（180°），Gallery
+  MovieActivity 播放画面与预览/拍照方向一致。
+- App 是 `/data/app` 的 LegacyCamera（testkey 签名），源码在
+  `packages/apps/LegacyCamera`。本机 `make LegacyCamera` 在 host `dex2oat`
+  阶段会 core dump（`art::GetAndroidDir`/`PruneDalvikCache`），所以流程是：
+  `make LegacyCamera` 生成 `classes.dex` + `package.apk.unsigned` → 手动
+  把 dex zip 进 APK → zipalign → jarsigner（testkey.p12）→ 网络 adb
+  `install -r`（USB adb 流式安装会掉线）。
+
+**帧内存（A/B 双池）：**
+
+- proxy 侧每个池 8 个 `camera_memory_t`（`vpool_acquire/release`），避免每帧
+  `g_get_memory()` 把 provider 的 `mMemoryMap` 撑爆；池满时丢帧。
+- **每次 `start_recording` 在 A/B 两组池之间切换**。停止录像时 encoder
+  里可能有若干帧来不及归还（`MediaCodecSource` 停的时候会丢掉未处理的
+  输入），这些 slot 会永久留在 `in_use`。如果下次录像继续用同一组，可用
+  slot 变少；实测只剩 3 个时，Google H.264 软编码器凑不够启动流水线，
+  一帧输出都没有，puller 卡在 `CameraSource::read()`，停止时
+  `setStopTimeUs()` 同步等 puller → 又 ANR（和“HAL 不还 buffer”是同一类
+  死锁，只是这次是桥自己的池把帧扣住了）。
+- 切到另一组后，旧会话迟到的 `releaseRecordingFrame` 指向旧组内存，
+  `vpool_release()` 只扫描当前组，直接忽略，不会把新会话在用的 slot 误标
+  为空闲。旧组内存不释放（provider 的 `mMemoryMap` 仍持有），两组轮流复用。
+- 实测同一会话连续 4 次录像（含一次约 2 分钟）全部能停止、mp4 正常
+  finalize，`P:vf pool full` 计数为 0。
+- host 侧不再对视频帧 malloc；`fd >= 0` 的映射由 4.4 HAL 的 buffer 提供。
+
+**硬件编码器（2026-12-04，已打通）：**
+
+- 4.4 原厂 ROM（`/tmp/opencode/dump44/system.img`，2020 版，和当前设备
+  的 Vdec/vcodecdrv blob 同一 ROM）里有 `libMtkOmxVenc.so`（186020 B，
+  md5 `dd1f1033…`）和它需要的 `libstagefright_memutil.so`；两个文件已
+  备份到 `b8000-work/backups/omx44/`。解码器移植
+  用的 2014 年 `lenovo_b6000-8000_kernel_source/target_bin/system.img`
+  里的 Venc 是另一版（54652 B），`DpBlitStream::setSrcBuffer` 等 ABI
+  对不上，**不能用**。
+- 部署：`/system/lib/libMtkOmxVenc.so`、`/system/lib/libstagefright_memutil.so`；
+  `/system/etc/mtk_omx_core.cfg` 加
+  `OMX.MTK.VIDEO.ENCODER.AVC   video_encoder.avc   libMtkOmxVenc.so`；
+  `/system/etc/media_codecs.xml` 在 google include **之前**加
+  `<MediaCodec name="OMX.MTK.VIDEO.ENCODER.AVC" type="video/avc">`。
+- 组件在 8.1 的 OMX 服务里能直接 `makeComponentInstance` 成功；8.1 的
+  `ACodec`/`OMXNodeInstance` **不需要**为编码器打补丁，它接受
+  `OMX_COLOR_FormatYUV420Planar` 的字节流输入（camera 的 I420）。
+- `MediaCodecList` 现在默认选 `OMX.MTK.VIDEO.ENCODER.AVC`；720p 录制时
+  `media.codec` 基本不占 CPU（对比软编码的 ~175%）。30fps profile 实测
+  HAL 出 ~27 fps、编码 ~22 fps、代理 0 丢帧。
+- `media_profiles.xml` 的 720p 已恢复原厂参数：1280×720 / 8 Mbps / 30fps。
+- 软编码器 `OMX.google.h264.encoder` 仍在列表里作回退（把 MTK 条目移到
+  include 之后即可）。
+
+**已知限制 / 后续可做：**
+
+- 720p 编码器输入/输出都是 **1280×720**（stride 1280、slice 720、I420，
+  `nBufferSize=1382400`），没有降采样；4.4 HAL 的 720p 视频模式实际出帧
+  **~16.7 fps**（编码器输入时间戳间隔 60 ms），VBR 实际码率 ~3.5–4 Mbps。
+  若主观仍觉得“软”，可把 720p profile 的 `bitRate` 提到 12–16 Mbps 再对比。
+- 720p 实测编码约 13–16 fps（受 HAL 的 720p 视频模式限制）；`media.codec`
+  已不占 CPU，瓶颈在 HAL 出帧率/预览拷贝。
+- 480p（640×480）也走硬编码器，CPU 更低。
+- 1080p 没开：App 设置里选 1080p 会因为没有对应 profile 抛异常（历史行为）。
+- 录像停止偶发“点一次没反应”：LegacyCamera 的快门在点击后 500ms 内
+  disabled、以及 stop/finalize 期间主线程忙，点击会被吞；再点一次即可。
+  不是桥的死锁（此时 `P:vf rel` 仍在增长）。真正的桥死锁（HAL 不还
+  buffer / 池被占满）已通过 release + A/B 池 + 看门狗处理。
+- host 的 mmap **没有回收**：每次录像 MTK HAL 会重新要 ~10–12 个
+  `fd >= 0` 的 buffer（480p 每个 460800 B，720p 1,382,400 B，约
+  5–16 MB/次）。host 进程是故意常驻的（`px_release` 不做 teardown，
+  见 §7.8 的 ANR 原因），所以多次录像会累积虚拟/物理内存，重启才释放。
+  要彻底解决需要按 fd 去重缓存，或在 `CMD_CLOSE` 后统一 munmap
+  （不能直接挂在 `host_mem_release` 上：MTK 会 release 后继续复用同一块
+  memory，见 §7.4/§7.5）。
+- host 日志每帧打一行 `host: data_ts ...`，长录像会让
+  `/data/misc/camera/camera44-host.log` 持续增长（O_APPEND、不轮转）。
+- 调试时 proxy 会打 `P:vf in/fwd/drop/rel`（每 30 帧一次）和一次性
+  `P:vframe first16`，并把第一帧 dump 到
+  `/data/misc/camera/vframe_proxy.bin`；host 源码里也有一次性的
+  `/data/local/tmp/vframe_host.bin` dump，但 host 以 cameraserver 运行、
+  写不了 `/data/local/tmp`（实际看 proxy 那份）。稳定后可以删掉。
+
+**部署（TWRP，2026-12-04 实机）：**
+
+```
+/system/vendor/lib/hw/camera.default.so   f6deda9739c78d315ed6644e7d43be87
+/system/vendor/bin/camera44_host          f407ee2f08af5bd7119832e24f950dbe
+/system/etc/media_profiles.xml            d93380cb068bfc2354cc0ab9a4343313
+/system/lib/libMtkOmxVenc.so              dd1f1033b252d7cf874e2ea03f55e817
+/system/lib/libstagefright_memutil.so     a202e9ddb38b3d3bc9ee2a9b934883ec
+/system/etc/mtk_omx_core.cfg              73a6107882541080394a0f220074ac61
+/system/etc/media_codecs.xml              fa19cfd79d512153a84d538c014766e6
+```
+
+回滚点：旧 proxy（无录像修复）留在
+`/data/local/tmp/camera.default.so.old-d80770ff`（md5 `d80770ff…`）。
+
 
 ## 1. 内核侧
 
@@ -1133,8 +1282,13 @@ bl   i2c_master_send
 
 1. **让 HAL 自己做全行程扫描**：确认是不是参数/状态导致的短路
    （`focus-mode` 取值、AF NVRAM 表、`AfMgr::init` 的 `m_bAFStable` 初值）。
-   代理里已经试过把 `focus-mode=continuous-*` 改写成 `auto`，以及 `autoFocus` 前
-   下发 `macro → auto` 踢一脚，效果不稳定（受场景/光照影响）。
+   代理里把 **`continuous-picture`** 改写成 `auto`（照片点击对焦需要一次
+   完整扫描）；**`continuous-video` 不再改写**，并且 proxy 在
+   `get_parameters()` 里把它追加进 `focus-mode-values`（4.4 HAL 的列表里
+   没有，但内部映射表支持，见 §12.2 的 mode 3）。这样 LegacyCamera 录像
+   模式才会真的 `setFocusMode(CONTINUOUS_VIDEO)`，走 MTK 的 CAF。
+   历史尝试：`autoFocus` 前下发 `macro → auto` 踢一脚，效果不稳定
+   （受场景/光照影响）。
 2. **在桥里自己实现扫描**：`autoFocus` 时由 host 驱动镜头遍历 DAC（例如 0→1023）
    并在每一步读 AF 统计（`AfMgr::getAFBestPos/AF_DEBUG_INFO_T` 或 ISP 的 AFO 统计），
    取峰值位置后再 `moveMCU` 过去，最后按 HAL1 语义回 `CAMERA_MSG_FOCUS`。

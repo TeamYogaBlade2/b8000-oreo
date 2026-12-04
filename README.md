@@ -29,7 +29,7 @@
 | 蓝牙 | ✅ AOSP 8.1 栈 + `libbt-vendor`；BT ON、WiFi+BT 共存、A2DP 出声均已上机验证（见 `archive/bluetooth/BLUETOOTH-PORT.md` §9） |
 | 传感器（BMA056 加速度） | ✅ 加速度/磁力/光感已上报；自动旋转可用（见 `../device/lenovo/b8000/SENSOR.md`、`archive/display-gpu/GPU-ROTATION-RE.md` §9） |
 | 振动（MT6320 PMIC） | ✅ 框架 → HIDL `android.hardware.vibrator@1.0` → legacy HAL → `/sys/class/timed_output/vibrator/enable` 全链路；`cmd vibrator` 和应用振动可用（见 `../device/lenovo/b8000/VIBRATOR.md`） |
-| 摄像头（后置 A5142） | ✅ 8.1 provider 2.4 + HAL1 桥（4.4 HAL 独立进程）：预览、2560×1920 拍照、触控对焦均已实机验证；仅 Camera1 API。**录像未实现**（桥的 recording 回调是空桩 + 缺 `media_profiles.xml`），见 `CAMERA-PORT.md` §0/§0.1 |
+| 摄像头（后置 A5142） | ✅ 8.1 provider 2.4 + HAL1 桥（4.4 HAL 独立进程）：预览、2560×1920 拍照、触控对焦、720p（1280×720）H.264+AAC 硬编码录像均已实机验证（约 22 fps）；仅 Camera1 API。录像细节见 `CAMERA-PORT.md` §0.1 |
 | GPS（MT6628） | ✅ 4.4 `gps.default.so` + `mnld`/`libmnlp` 走 8.1 gnss passthrough；框架链路验证通过，室外可搜星定位。AGPS 暂停（`../device/lenovo/b8000/GPS.md` §11） |
 | FM | 未做。内核编译了 `CONFIG_MTK_FM=y`，但当前没有 `/dev/fm`、8.1 也没有 FM HAL/App（见 `../device/lenovo/b8000/WIFI.md` 的 combo 说明） |
 
