@@ -1,0 +1,157 @@
+# 项目工作规则（B8000 移植）
+
+## 交互
+
+- 回复用中文。
+- 动手前先读 `b8000-work/*.md`、`b8000-work/archive/`（已结束项目，尤其 `archive/video/VIDEO.md`）
+  和 `device/lenovo/b8000/*.md`，
+  不要重复已经验证过或已经排除的方向。
+
+## 流程
+
+- 源码优先：改代码 → 编译 → 上机验证，不要只给方案就当成完成。
+- **禁止 push**。本地 commit 必须先得到用户明确确认。
+- **禁止在 Android 运行时写 /system**。system 改动一律走 TWRP：
+  `adb reboot recovery` → `mount /system` → 分块 push 到 `/data/local/tmp` →
+  busybox cat 合并 → cp → `sync; umount; reboot`。
+- 截图必须 `screencap -p` 落盘，再 `adb pull`。
+
+## Moonlight
+
+- **需要启动 Moonlight / 进入串流时，停下来等用户操作，不要自己点。**
+  可以准备好命令、抓日志、截图，但串流的启动和点击由用户完成。
+
+## 当前硬解基线（2026-12-01 实机核对，见 `b8000-work/archive/video/VIDEO.md` 第二部分 §13）
+
+```
+13a6ec10560db1c69aed7652b9b3cbbe  /system/lib/libstagefright.so
+9b4f29c24b51a038488d61a3927511d1  /system/lib/libstagefright_omx.so
+eb7666d1f80c8d7b86d3f527e2f83e13  /system/lib/libui.so   # 2026-12-06：+lockYCbCr YV12 回退（CameraX 扫码）
+31db22b383bbec3a746d8b319b35d833  /system/lib/libhwui.so   # 2026-12-01 实机；镜像构建值 f91094bb（设备为 11-30 状态）
+39a4bbf5d9c6f653e9124fcc33e56158  /system/lib/libandroid_runtime.so   # 2026-12-06：Camera2 legacy 输出 sticky transform 置 0
+6317faaf653a788dafa315fef847ceae  /system/etc/init/b8000-media.rc
+8715f6044cb763c1853713801d7bb1a2  /system/etc/media_codecs.xml
+```
+
+2026-12-06 更新：`libui` / `libandroid_runtime` 是 Camera2 legacy
+（CameraX 扫码）修复后的实机值，原因和回滚点见 `CAMERA-PORT.md` §0.2。
+
+关键架构（§13.3）：MTK AVC + Surface 走 ByteBuffer + `SoftwareRenderer`
+解耦，组件 buffer 只读（DPB 安全）。VLC 等应用靠
+`ACodec::queryCapabilities()` 补的 `COLOR_FormatSurface` + profile 才走硬解。
+
+无蜂窝：`device.mk` filter-out `TeleService`/`MmsService`/`Telecom` +
+`ro.radio.noril=1`，overlay 关闭 voice/SMS 能力（见 `DEVICE-NOTES.md` §8）。
+
+传感器：光感 AL3320B 的内核驱动在
+`android_kernel_lenovo_b8000-new/mediatek/custom/common/kernel/alsps/al3320x/al3320x.c`，
+i2c-3 0x1c，走 MTK old-hwmsen。自动亮度 overlay 已开
+（`config_automatic_brightness_available` + 20/90/350/1100/3500/5600/8700
+档位，`config_screenBrightnessDark=10` 防最低亮度闪烁）。调试：
+`/sys/bus/i2c/devices/3-001c/als_raw`。详见
+`device/lenovo/b8000/SENSOR.md` 第二部分 §7-8。
+
+振动：8.1 `VibratorService` 只走 HIDL `android.hardware.vibrator@1.0`
+（`device.mk` 已加 service/impl，`rootdir/manifest.xml` 已声明），
+HIDL impl 再打开 legacy `vibrator.default.so` →
+`/sys/class/timed_output/vibrator/enable` → PMIC。
+TWRP 手工部署时 rc 标签必须是 `vendor_configs_file`，二进制是
+`hal_vibrator_default_exec`，否则 init 不加载服务（见 `device/lenovo/b8000/VIBRATOR.md` 第二部分）。
+
+WiFi MAC：`/data/nvram/APCFG/APRDEB/WIFI` 由首次开机的
+`b8000_wifi_mac` 服务用 eMMC CID 的 md5 前 6 位派生（10 字节，只给
+MAC；短文件让 `glLoadNvram()` 继续走驱动默认值），每设备唯一。
+WLAN probe 在 WMT 初始化后（约 60s）才跑，post-fs-data 已准备好。
+删掉该文件后重启会按同一 CID 重新生成同一个 MAC。
+详见 `device/lenovo/b8000/WIFI.md` 第二部分「十三、固定 WiFi MAC」。
+
+摄像头：后置 A5142 的内核驱动/节点已就绪（`b8000-camera.rc` 把
+`/dev/kd_camera_hw*`、`/dev/camera-*`、`/dev/CAM_CAL_DRV`、`/dev/FM50AF`
+设成 `system:camera 0660`）。4.4.2 camera HAL 模块是 HAL3，但设备上报
+`device_version=0x100`（HAL1）；它依赖 4.4 的
+`libcamera_client`/`libgui`/`libui`/`libbinder`/`libskia`/`libmedia`，
+不能直接进 8.1 vendor camera provider。`libcamdrv` 只是 sensor/ISP
+寄存器层，自己重写 HAL 等于重写 ISP tpipe + 3A，不建议。
+当前采用「4.4 HAL 独立进程 + 8.1 HAL1 桥」：8.1 provider 2.4 +
+`/system/vendor/lib/hw/camera.default.so`（HAL1 proxy）+ 按需 exec 的
+`/system/vendor/bin/camera44_host`（dlopen `/data/cam44/camera.default.so`，
+4.4 依赖闭包在 `/data/cam44`）。
+
+**2026-12-04 实机状态：相机 App 可用（预览/拍照/对焦/录像）** —— 预览正常、
+拍照 2560×1920 JPEG、触控对焦正常、**720p（1280×720）H.264+AAC 录像可用**
+（**4.4 MTK 硬编码器**，实测约 22 fps；软编码器仍可回退）；只有 Camera1
+API，Camera2 只走 legacy（CameraX 预览/扫码已通，见下）。录像的关键点：
+proxy 必须拒绝 `store_meta_data_in_buffers(true)`（否则编码器创建失败）；
+`recording_enabled` 要用 proxy 自己的状态（MTK HAL 未录像也返回 1）；host
+每帧拷完立刻调 4.4 HAL 的 `release_recording_frame(data->data)`（不还 buffer
+时 HAL 发 10 帧就停、停止会 ANR）；proxy 的视频帧池是 A/B 两组、每次
+`start_recording` 切换（停止时 encoder 未归还的帧会永久占住 slot，不切换
+的话几轮录像后编码器启动流水线不够，puller 卡住 → ANR）；host 的
+`get_memory` 必须 mmap `fd>=0`
+的 ION/ashmem（忽略 fd 会得到全 0 帧 → 录像纯绿）；MTK 的 `yuv420p` 实际是
+YV12，proxy 要交换 U/V 平面；录像对焦要补 `continuous-video`——4.4 HAL 的
+`focus-mode-values` 没列它，但内部支持（mode 3/runAFC），proxy 在
+`get_parameters()` 里追加进列表并原样透传，`continuous-picture` 仍改写成
+`auto` 供照片点击对焦。硬编码器：用 `/tmp/opencode/dump44/system.img`
+（2020 版，和 Vdec/vcodecdrv 同 ROM）里的 `libMtkOmxVenc.so` +
+`libstagefright_memutil.so`（已备份到 `b8000-work/backups/omx44/`），`mtk_omx_core.cfg` 加
+`OMX.MTK.VIDEO.ENCODER.AVC`，`media_codecs.xml` 把 MTK AVC 放在 google
+include 之前；2014 年 kernel-source 镜像里的 Venc 是另一版、ABI 对不上。
+录像方向：4.4 HAL 的 video 帧相对 preview 上下翻转 180°，`VideoCamera` 的
+`setOrientationHint` 对后置相机无条件 +180（MP4 的 tkhd 矩阵变成 180°），
+和拍照 EXIF 固定为 3 是同一套思路，不要转像素。
+详见 `CAMERA-PORT.md` §0.1，部署清单/md5 见 `CAMERA-PORT.md` §0。
+第三方 Camera2 legacy（CameraX，扫码）也已打通：`libui` 加 YV12
+`lockYCbCr` 回退、`libandroid_runtime` 把 Camera2 legacy 输出 sticky
+transform 置 0，详见 `CAMERA-PORT.md` §0.2。
+录像 ION 泄漏（2026-12-06 已修）：`camera44_host` 原来不回收
+`get_memory(fd>=0)` mmap 的录像 buffer（每次会话 4–8 块 1.38 MB），
+录多了会耗尽 ION/GPU 内存、launcher/相机进程反复被杀。现在
+`host_data_ts` 标记视频 buffer，`stop_recording`/`close` 时统一
+`munmap`；小 metadata/JPEG 仍保守不 free。详见 `CAMERA-PORT.md` §0.3。
+
+历史注意：`CAMERA-PORT.md` §7.6、§8.7–§8.9 和
+`b8000-work/poc/camera44/ROLLBACK.md` 写的是 2026-11-25「已完全回滚」的
+状态，**已被后续重新部署和 AF 修复（§9–§15）取代，不要据此认为设备现在
+没有相机**。两个老坑仍要避免：provider 路径下的连续 preview 曾破坏 MTK
+HAL 堆（libcamalgo 的 drvb 校验路径）；私有 `liblog.so` 覆盖曾导致
+`crash_dump32` 无限递归、整机卡死（回滚清单 §4/§5）。
+
+对焦（2026-12-02 实机确认）：后置 A5142 + FM50AF VCM 已正常。内核三处缺一不可：
+写格式 `{0xC4|((d>>8)&3), d&0xFF}`、允许重复打开 `/dev/FM50AF`、
+`FM50AF_Open` 的开机 **4 条**命令 `94 46 / 9c 6e / a4 84 / 8c 63`（漏 `a4 84`
+时 i2c 全 ACK、寄存器回显，但镜片不动）。`kd_lens_dev` 的 i2c 地址必须写 8 位
+`0x18`，probe 内部 `>>1` 成 7 位 `0x0c`，不要直接写 `0x0c`。
+工作 boot：`b8000-work/backups/boot-6M-20261202-af-a484.img`
+（md5 `19efd86791a822116d9883bd28fe945e`），内核 commit `24707ea2ec8`。
+详见 `CAMERA-PORT.md` §13-15。
+
+GPS（2026-12-02 已集成，framework 验证通过）：4.4 的 `gps.default.so`
+（改名 `/vendor/lib/libmtk_gps44.so`）+ `mnld` + `libmnlp_mt6628` 已部署；
+`device/lenovo/b8000/gps/wrapper.c` 是标准 legacy gps module。8.1 的
+GNSS 是 passthrough，impl 加载在 system_server 里，所以 **HAL 的
+init/start 必须非阻塞**：wrapper 立即返回，后台 worker 等
+`wlan.driver.status=ok`（combo/WMT 就绪）后按 `MTK init → 填 EPO 槽
+(base+0xc130) → MTK start` 的顺序执行。实测真实重启能进桌面，
+`com.b8000.gpstest` 请求定位后 `mStarted=true`、libmnlp 起来、
+App 持续收到 NMEA（室内无 fix 正常）。
+关键坑：EPO 槽必须在 MTK init 之后填；别用 `open("/dev/stpgps")` 探测
+combo（会干扰引擎，出现“引擎起但无 NMEA”）；8.1 init 会解析 init 目录
+下**所有普通文件**（改后缀 `.disabled` 无效，必须移出目录）；service
+必须给 `seclabel`；`/dev/gps` 权限走 `vendor/ueventd.rc`；8.1 init
+没有 `mknod`（`/dev/stpgps` 由 oneshot service 建）。
+最终采用 **passthrough**：`device.mk` 不打包
+`android.hardware.gnss@1.0-service`（启用 service 会和 system_server
+里的实例同时连 mnld，把引擎抢掉）。测试 App 源码在
+`device/lenovo/b8000/gpstestapp/`（未进 PRODUCT_PACKAGES）。
+详见 `device/lenovo/b8000/GPS.md` §6-§10，工具在 `b8000-work/poc/gps44/`。
+
+AGPS 已于 2026-12-03 **暂停**：MTK 4.4 的 AGPS 依赖闭源 `mtk_agpsd` 的
+私有 app 通道（framework 侧是 `MtkAgpsManagerService`，8.1 没有），且
+`supl.google.com:7275` 不可达、千寻 7275 不稳定；EPO 文件也与 MT6628 引擎
+格式不兼容。协议细节、证据和工具见 `GPS.md` §11 与
+`b8000-work/poc/gps44/agps/README.md`。除非明确要求，不要再花时间在这条线。
+
+传输：Android 运行时优先用网络 adb（设备 Wi-Fi IP + `adb tcpip 5555` /
+`adb connect`），可避开 USB adb 的大文件截断问题；TWRP 没有网络 adb，
+只能用 USB。网络 adb 的 IP 会随 DHCP 变，先 `ip addr show wlan0` 确认。
