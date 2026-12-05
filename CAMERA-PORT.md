@@ -37,7 +37,7 @@
 /system/vendor/lib/camera.device@1.0-impl.so                         5e9fe7cf947a9231cbd917328eabd07c
 /system/vendor/lib/camera.device@3.2-impl.so                         e20c17ea3dd9d4340d52018401080a90
 /system/vendor/lib/camera.device@3.3-impl.so                         d77054eab7bdaf2b383ca774dcf7a4ef
-/system/vendor/bin/camera44_host                                      f407ee2f08af5bd7119832e24f950dbe
+/system/vendor/bin/camera44_host                                      a184e8b4327d1ecf179766c64a68604b
 /system/etc/media_profiles.xml                                        d93380cb068bfc2354cc0ab9a4343313
 /system/lib/libMtkOmxVenc.so                                          dd1f1033b252d7cf874e2ea03f55e817   (4.4 硬编码器)
 /system/lib/libstagefright_memutil.so                                 a202e9ddb38b3d3bc9ee2a9b934883ec
@@ -223,7 +223,7 @@
 
 ```
 /system/vendor/lib/hw/camera.default.so   f6deda9739c78d315ed6644e7d43be87
-/system/vendor/bin/camera44_host          f407ee2f08af5bd7119832e24f950dbe
+/system/vendor/bin/camera44_host          a184e8b4327d1ecf179766c64a68604b
 /system/etc/media_profiles.xml            d93380cb068bfc2354cc0ab9a4343313
 /system/lib/libMtkOmxVenc.so              dd1f1033b252d7cf874e2ea03f55e817
 /system/lib/libstagefright_memutil.so     a202e9ddb38b3d3bc9ee2a9b934883ec
@@ -299,6 +299,39 @@ libui_old.so                  8299fc483a4349d456ac06ec76b9ac7b
 libandroid_runtime_old.so     f315aff15289e5d8b8fab70b41ceba19
 camera.default.so.old         f6deda9739c78d315ed6644e7d43be87
 ```
+
+### 0.3 录像 ION buffer 泄漏修复（2026-12-06 实机验证）
+
+**现象：** 每次录像会话后 `camera44_host` 的 mmap ION buffer 不回收；
+录几次后 ION/GPU 内存耗尽，launcher/相机进程反复被杀（12-04 的
+“进不了桌面、闪烁”）。
+
+**根因：** `host_get_memory(fd>=0)` 把 4.4 HAL 的 ION/ashmem fd mmap 进来，
+但 `host_mem_release()` 是故意空实现（4.4 HAL 会重复 release / release 后
+继续用同一块 `camera_memory`，32B metadata 每帧都这样）。小 metadata/JPEG
+泄漏可接受，但录像 buffer 是 720p 1.38 MB × 4–8 块/会话，不能不管。
+
+**修法：** `camera44_host.c` 增加 mmap 记录表：
+
+- `host_get_memory(fd>=0)` 成功后 `mmap_add(ptr, total)`；
+- `host_data_ts()` 把该 buffer 标记为 video（只标记，不在 release 里
+  munmap，避免 MTK HAL 复用/重复 release 时踩空）；
+- `CMD_STOP_RECORDING` 调完 4.4 HAL 的 `stop_recording` 后
+  `mmap_free_video()` 统一 `munmap` 录像用的大块 buffer；
+- `CMD_CLOSE` 再 `mmap_free_all()` 兜底。
+  小 metadata/JPEG 仍按原策略不 free。
+
+**验证（2026-12-06）：** 连续录 4 段 720p（每段约 5 s），`camera44_host`
+的 RSS 稳定在 10.1 MB → 11.1 MB → 11.3 MB（修复前每会话会涨 5–11 MB）；
+4 个 `VID_20261205_2007/09/10*.mp4` 都正常生成。
+
+**部署：**
+
+```
+/system/vendor/bin/camera44_host   a184e8b4327d1ecf179766c64a68604b
+```
+
+回滚：`/data/local/tmp/camera44_host.old`（`f407ee2f08af5bd7119832e24f950dbe`）。
 
 
 ## 1. 内核侧

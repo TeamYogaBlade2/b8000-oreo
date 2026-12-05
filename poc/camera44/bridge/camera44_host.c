@@ -38,6 +38,7 @@ extern void _exit(int status);
 extern int unsetenv(const char *name);
 extern int __system_property_set(const char *key, const char *value);
 extern void *mmap(void *addr, size_t len, int prot, int flags, int fd, long off);
+extern int munmap(void *addr, size_t len);
 #define PROT_READ 1
 #define PROT_WRITE 2
 #define MAP_SHARED 1
@@ -255,10 +256,73 @@ static void host_preview_frame(const void *data, unsigned long len,
 
 /* ---- callbacks given to the 4.4 HAL ---- */
 
+/* mmap 的 ION/ashmem buffer 跟踪。MTK 4.4 HAL 会重复 release / release
+ * 后继续使用同一块 camera_memory（32B metadata 每帧都这样），所以不能
+ * 在 release 回调里直接 munmap。这里只记录，等 stop_recording / close
+ * 时统一回收录像用的大块 buffer；小 metadata/JPEG 仍按原策略不 free。 */
+#define MAX_MMAP_RECS 64
+struct mmap_rec {
+	void *ptr;
+	size_t total;
+	int video;
+};
+static struct mmap_rec g_mmap_recs[MAX_MMAP_RECS];
+static int g_mmap_n;
+
+static struct mmap_rec *mmap_find(const void *ptr)
+{
+	int i;
+
+	for (i = 0; i < g_mmap_n; i++)
+		if (g_mmap_recs[i].ptr == ptr)
+			return &g_mmap_recs[i];
+	return 0;
+}
+
+static void mmap_add(void *ptr, size_t total)
+{
+	if (g_mmap_n >= MAX_MMAP_RECS)
+		return;
+	g_mmap_recs[g_mmap_n].ptr = ptr;
+	g_mmap_recs[g_mmap_n].total = total;
+	g_mmap_recs[g_mmap_n].video = 0;
+	g_mmap_n++;
+}
+
+static void mmap_del(struct mmap_rec *r)
+{
+	munmap(r->ptr, r->total);
+	*r = g_mmap_recs[--g_mmap_n];
+}
+
+static void mmap_free_video(void)
+{
+	int i;
+
+	for (i = 0; i < g_mmap_n; ) {
+		if (g_mmap_recs[i].video) {
+			printf("host: munmap video buffer %p size=%lu\n",
+			       g_mmap_recs[i].ptr,
+			       (unsigned long)g_mmap_recs[i].total);
+			mmap_del(&g_mmap_recs[i]);
+		} else {
+			i++;
+		}
+	}
+}
+
+static void mmap_free_all(void)
+{
+	while (g_mmap_n > 0)
+		mmap_del(&g_mmap_recs[g_mmap_n - 1]);
+}
+
 /* 不要真的 free：MTK 4.4 HAL 会重复 release / release 后继续使用同一块
  * camera_memory（每帧 32 字节的 metadata 就是这样），真的 free 会造成堆损坏，
  * 之后 libcamalgo 的 drvb 校验路径会跳飞（PC 落到 0xddeeaadc 这类哨兵地址）。
- * 这些缓冲很小（metadata 32B，JPEG 几百 KB），泄漏可接受。 */
+ * 这些缓冲很小（metadata 32B，JPEG 几百 KB），泄漏可接受。
+ * 录像的大块 ION buffer 不在这里释放（release 可能每帧调用），由
+ * stop_recording / close 统一 munmap，见 mmap_free_video()。 */
 static int g_release_count;
 
 static void host_mem_release(camera_memory_t *mem)
@@ -294,6 +358,7 @@ static camera_memory_t *host_get_memory(int fd, size_t size, unsigned int num,
 		} else {
 			printf("host: get_memory mapped fd=%d total=%lu at %p\n", fd,
 			       (unsigned long)total, p);
+			mmap_add(p, total);
 		}
 	}
 	if (!p)
@@ -400,6 +465,12 @@ static void host_data_ts(long long timestamp, int32_t msg_type,
 	(void)user;
 	if (!data || !data->data)
 		return;
+	{
+		struct mmap_rec *r = mmap_find(data->data);
+
+		if (r)
+			r->video = 1;
+	}
 	len = (u32)data->size;
 	if (!g_vf_dumped) {
 		u32 i;
@@ -666,6 +737,7 @@ static int handle_client(int fd)
 
 	case CMD_CLOSE:
 		do_close();
+		mmap_free_all();
 		send_reply(fd, 0, 0, 0);
 		break;
 
@@ -890,6 +962,7 @@ static int handle_client(int fd)
 		if (g_dev && g_dev->ops && g_dev->ops->stop_recording)
 			g_dev->ops->stop_recording(g_dev);
 		printf("host: stop_recording\n");
+		mmap_free_video();
 		send_reply(fd, 0, 0, 0);
 		break;
 
