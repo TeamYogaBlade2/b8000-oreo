@@ -155,3 +155,10 @@ AGPS 已于 2026-12-03 **暂停**：MTK 4.4 的 AGPS 依赖闭源 `mtk_agpsd` �
 传输：Android 运行时优先用网络 adb（设备 Wi-Fi IP + `adb tcpip 5555` /
 `adb connect`），可避开 USB adb 的大文件截断问题；TWRP 没有网络 adb，
 只能用 USB。网络 adb 的 IP 会随 DHCP 变，先 `ip addr show wlan0` 确认。
+
+USB OTG：HID（键盘/鼠标）和 FAT32 GPT U 盘可用（2026-12-06）。内核
+`mediatek/config/blade10/autoconfig/kconfig/project` 已开
+`CONFIG_PARTITION_ADVANCED=y` + `CONFIG_EFI_PARTITION=y`；fstab 的
+`usbdisk` 源是 `/devices/platform/mt_usb/musb-hdrc.0/usb*`（必须有
+`mt_usb/`）。**exFAT 不支持**（内核无驱动），exFAT 盘先格 FAT32。
+详见 `device/lenovo/b8000/STORAGE.md` §6。

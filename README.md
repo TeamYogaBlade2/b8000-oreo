@@ -21,8 +21,8 @@
 | 意外重启 / 关机 | ✅ 内核 PVR ION panic 已修；WSEGL get trampoline 已禁用；电源键 3 分钟强制重启（Qwdt）已定位并在内核配置中关闭 |
 | 极端压测下 Watchdog | ⚠ 内存/IO thrash，正常使用未复现 |
 | 外置 microSD | ✅ vold 挂载 + 读写（含 superfloppy 卡） |
-| USB OTG U 盘 | 🟡 内核 OTG/HDRC 已开（运行时 `/sys/bus/usb/devices/usb1` 存在）；`/fstab.mt6589` 还没有 `usbdisk` 条目，未接 U 盘实测（见 `../device/lenovo/b8000/STORAGE.md` §6） |
-| 关机充电（KPOC） | 🟡 内核修复已在源码里（`mediatek/custom/blade10/kernel/core/src/board.c` 的 `mt_power_off`：`rtc_mark_kpoc()` + `arch_reset(0,"kpoc")`），当前 12-02 内核对应当包含；**未做关机充电实测**（见 `archive/power/CHARGER-KPOC.md`） |
+| USB OTG | ✅ HID（键盘/鼠标）和 **FAT32 U 盘（GPT）** 可用（2026-12-06）；内核已开 `CONFIG_PARTITION_ADVANCED`/`CONFIG_EFI_PARTITION`，fstab `usbdisk` 用 `mt_usb` DEVPATH。**exFAT 仍不支持**（内核无驱动），见 `../device/lenovo/b8000/STORAGE.md` §6 |
+| 关机充电（KPOC） | ✅ 已实测通过（2026-12-06）；内核修复在 `mediatek/custom/blade10/kernel/core/src/board.c` 的 `mt_power_off`（`rtc_mark_kpoc()` + `arch_reset(0,"kpoc")`），关机插充电器停在充电界面（见 `archive/power/CHARGER-KPOC.md`） |
 | 背光 / USB / adb | ✅ |
 | 音频 / 媒体播放 | ✅ 内核 ALSA 驱动 + tiny HAL；`tinyplay`、AudioFlinger、MediaPlayer（铃声/音乐）均已试听正常；蓝牙 A2DP 出声已验证 |
 | H.264 硬解（MTK OMX） | ✅ 4.4 `libMtkOmxVdec`/`libvcodecdrv` 全链路；输出端口 ByteBuffer 解耦 + `SoftwareRenderer` UFO->YV12（不再原地改 DPB），1080p 渲染 ~43 fps；Gallery seek / Moonlight / VLC 硬解均正常（见 `archive/video/VIDEO.md` 第二部分 §13） |
@@ -31,7 +31,7 @@
 | 振动（MT6320 PMIC） | ✅ 框架 → HIDL `android.hardware.vibrator@1.0` → legacy HAL → `/sys/class/timed_output/vibrator/enable` 全链路；`cmd vibrator` 和应用振动可用（见 `../device/lenovo/b8000/VIBRATOR.md`） |
 | 摄像头（后置 A5142） | ✅ 8.1 provider 2.4 + HAL1 桥（4.4 HAL 独立进程）：预览、2560×1920 拍照、触控对焦、720p（1280×720）H.264+AAC 硬编码录像均已实机验证（约 22 fps）；Camera1 + Camera2 legacy（CameraX 预览/扫码已通，见 `CAMERA-PORT.md` §0.2）。录像细节见 §0.1，ION 泄漏修复见 §0.3 |
 | GPS（MT6628） | ✅ 4.4 `gps.default.so` + `mnld`/`libmnlp` 走 8.1 gnss passthrough；框架链路验证通过，室外可搜星定位。AGPS 暂停（`../device/lenovo/b8000/GPS.md` §11） |
-| FM | 未做。内核编译了 `CONFIG_MTK_FM=y`，但当前没有 `/dev/fm`、8.1 也没有 FM HAL/App（见 `../device/lenovo/b8000/WIFI.md` 的 combo 说明） |
+| FM | 放弃（2026-12-06，不需要）。内核有 `CONFIG_MTK_FM=y`，但没有 `/dev/fm`、8.1 也没有 FM HAL/App |
 
 > **Git 规则**：只允许本地 `commit`；**禁止 `git push` / `repo upload` /
 > 任何远端写操作**。需要备份时用本地 branch/tag。
@@ -46,7 +46,7 @@ WiFi 最终 `system.img`：md5 `dc6446af92376c28942c239849ef3d3f`。
 |---|---|
 | build | `8.1.0`，`Lenovo/aosp_b8000/b8000:8.1.0/OC/aa11251209:userdebug/test-keys` |
 | WiFi | `wlan0 00:08:22:77:bd:18`、`Wi-Fi is enabled`、`wlan.driver.status=ok`、HAL `CapEff=0x3000`、`153/190` 在；`ping` 网关/外网 0% 丢包 |
-| 硬解库 | `libstagefright 13a6ec10`、`libstagefright_omx 9b4f29c2`、`libui 8299fc48`、`libandroid_runtime f315aff1`、`media_codecs.xml 8715f604`、`b8000-media.rc 6317faaf` 与基线一致；**`libhwui` 实机 `31db22b3`**（镜像构建值 `f91094bb`，旧文档 `62ad0b64` 已更正） |
+| 硬解库 | 2026-12-01 快照：`libstagefright 13a6ec10`、`libstagefright_omx 9b4f29c2`、`media_codecs.xml 8715f604`、`b8000-media.rc 6317faaf`；**`libhwui` 实机 `31db22b3`**（镜像构建值 `f91094bb`）。**2026-12-06 更新：`libui` 已变为 `eb7666d1`（CameraX 扫码），`libandroid_runtime` 为 `39a4bbf5`**，以 `AGENTS.md` 基线和 `CAMERA-PORT.md` §0.2 为准 |
 | 传感器 | AL3320B `3-001c`（`als_raw` 可读）、BMA255 `3-0011`、BMM050 `3-0013`；`/dev/input/event*` 存在 |
 | 振动 | `/sys/class/timed_output/vibrator/enable`、HIDL `vibrator-1-0` running |
 | 音频 | `/dev/snd/*`、`audio-hal-2-0` / `audioserver` running |
