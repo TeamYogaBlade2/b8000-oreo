@@ -26,7 +26,7 @@
 | 应用拍照 | ✅ 2560×1920 JPEG（2026-12-04 实拍 `IMG_20261204_102556.jpg`，1006670 B） |
 | 触控对焦 | ✅ 2026-12-02 修好内核 FM50AF（详见 §15） |
 | 录像 | ✅ 720p（1280×720）H.264 + AAC，**MTK 硬编码器**（2026-12-04；实测约 22 fps，见 §0.1） |
-| Camera2 API | ❌ 设备是 HAL1，只有 Camera1 API |
+| Camera2 API | ⚠️ HAL1 legacy：CameraX 预览 + ImageAnalysis（扫码）已通；见 §0.2 |
 
 部署文件（2026-12-04 实机 md5）：
 
@@ -233,6 +233,72 @@
 
 回滚点：旧 proxy（无录像修复）留在
 `/data/local/tmp/camera.default.so.old-d80770ff`（md5 `d80770ff…`）。
+
+### 0.2 第三方 Camera2 legacy（CameraX）支持（2026-12-06 实机验证）
+
+**背景：** v2rayng 的扫码页（`com.v2ray.ang.ui.ScannerActivity`）用的是
+**CameraX → Camera2 legacy**（设备是 HAL1，`INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY`）。
+之前有两个问题：预览上下颠倒 180°，并且打开几秒后 App 必崩。
+
+**闪退根因（已修）：**
+
+```
+LegacyCameraDevice.produceFrame() 对 YUV_420_888 缓冲区调 lockYCbCr()
+  → 4.4 的 gralloc.mt6589.so 没有 lock_ycbcr（模块版本 < 0.3）
+  → GraphicBufferMapper::lockAsyncYCbCr 只走 HIDL mapper，返回 -2 (ENOENT)
+  → GL 线程抛 UnsupportedOperationException
+  → camera state ERROR → CameraAccessException(CAMERA_ERROR) → App 崩
+```
+
+4.4 gralloc 的私有 handle 里 format 实际存的是 `0x32315659`（YV12），
+普通 `lock()` 是好的，只是没有 `lockYCbCr`。修法：
+
+- `frameworks/native/libs/ui/GraphicBuffer.cpp`：
+  `lockYCbCr()` / `lockAsyncYCbCr()` 对 `YV12` / `YCbCr_420_888` 先走普通
+  `lock()`，再按 YV12 填 `android_ycbcr`：
+  `Y` 起始、`Cr`=Y+stride*height、`Cb`=Cr+ALIGN(stride/2,16)*(height/2)，
+  `chroma_step=1`。
+- 单测：`device/lenovo/b8000/media/gralloctest.cpp`（`b8000-gralloctest`）
+  对 0x23 buffer 的 `lockYCbCr` 从 `-2` 变为 `0`，布局
+  `ystride=1280 cstride=640 step=1`。
+
+**预览颠倒根因（已修）：**
+
+Camera2 legacy 的 GL renderer 已经用输入 SurfaceTexture 的 transform 把
+sensor 方向转正；`LegacyCameraDevice_nativeSetSurfaceOrientation()` 又把
+同一个 sensor 方向设成**输出 buffer 的 sticky transform**，于是 180°+180°
+= 360° 又倒回来。修法：
+
+- `frameworks/base/core/jni/android_hardware_camera2_legacy_LegacyCameraDevice.cpp`：
+  `nativeSetSurfaceOrientation()` 把输出 sticky transform 固定为 0
+  （保留输入侧 GL 旋转）。
+
+**验证（2026-12-06）：**
+
+- 原始 HAL 预览帧 dump（proxy 临时抓帧）确认：Camera1 的 800×600 和
+  Camera2 的 800×480 都是 **180° 倒的**（木盒在右上、PCB 在左、袋子在下）。
+  所以 Camera1 的 `info.orientation=180`、JPEG EXIF=3、录像矩阵 +180
+  都仍然正确，**没有改**。
+- 修完后 v2rayng 扫码预览与拍照/录像方向一致（木盒左下、PCB 右、袋子在上），
+  ScannerActivity 持续运行不闪退，`produceFrame/lock ycbcr` 错误消失。
+- Camera2 仍是 legacy；只验证了 CameraX 的预览 + `ImageAnalysis`（扫码），
+  Camera2 的拍照/录像等其它路径没有专门验证。
+
+**部署（TWRP）：**
+
+```
+/system/lib/libui.so                  eb7666d1f80c8d7b86d3f527e2f83e13
+/system/lib/libandroid_runtime.so     39a4bbf5d9c6f653e9124fcc33e56158
+/system/vendor/lib/hw/camera.default.so  f6deda9739c78d315ed6644e7d43be87
+```
+
+回滚点（都在 `/data/local/tmp/`）：
+
+```
+libui_old.so                  8299fc483a4349d456ac06ec76b9ac7b
+libandroid_runtime_old.so     f315aff15289e5d8b8fab70b41ceba19
+camera.default.so.old         f6deda9739c78d315ed6644e7d43be87
+```
 
 
 ## 1. 内核侧
