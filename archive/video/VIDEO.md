@@ -2,6 +2,13 @@
 
 > 最后更新：2026-12-01
 >
+> 2026-12-06 更新：`libui.so` 现在是
+> `eb7666d1f80c8d7b86d3f527e2f83e13`（CameraX 扫码的 `lockYCbCr` YV12
+> 回退），`libandroid_runtime.so` 是
+> `39a4bbf5d9c6f653e9124fcc33e56158`（Camera2 legacy 输出 sticky
+> transform 置 0）。文中 §12.6/§12.7 的 `8299fc...` 是 2026-11 的历史值；
+> 当前基线以 `AGENTS.md` 和 `CAMERA-PORT.md` §0.2 为准。
+>
 > 本文由 `device/lenovo/b8000/VIDEO.md`（维护手册）与
 > `b8000-work/VIDEO-DECODE.md`（逆向/移植记录）**合并**而成，原两个文件已删除。
 > - 第一部分：当前可用状态、部署、验证、回退（优先看）
@@ -48,7 +55,7 @@ ACodec/OMXNodeInstance 打补丁，720p 约 22 fps、`media.codec` 几乎不占 
 |---|---|
 | `libstagefright.so` | `13a6ec10560db1c69aed7652b9b3cbbe` |
 | `libstagefright_omx.so` | `9b4f29c24b51a038488d61a3927511d1` |
-| `libui.so` | `8299fc483a4349d456ac06ec76b9ac7b` |
+| `libui.so` | `eb7666d1f80c8d7b86d3f527e2f83e13`（2026-12-06；历史值 `8299fc483a4349d456ac06ec76b9ac7b`） |
 
 `/system/etc`：
 

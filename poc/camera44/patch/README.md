@@ -47,7 +47,8 @@ NSCam::CamDeviceManagerImp          （平台相关：SensorHal + CamProfile）
   `checkCameraVersion()` 只接受 `1.0 / 3.2 / 3.3 / 3.4`，3.0/3.1 会被拒。
 
 ⇒ **不存在"给 blob 打补丁就能上 HAL3"的路径**；HAL1 proxy 是唯一现实路线，
-这也意味着 Camera2 API 不可用（设备限制，不是我们改坏的）。
+这也意味着直接 Camera2（HAL3）不可用（设备限制，不是我们改坏的）；
+Camera2 legacy/CameraX 的预览 + 扫码可用，见 `../../../CAMERA-PORT.md` §0.2。
 
 ## 3. 补丁清单（`patch_blob.py`）
 

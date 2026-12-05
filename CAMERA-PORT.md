@@ -1,11 +1,13 @@
 # B8000 后置摄像头移植（HAL1 桥）—— 维护手册与历史记录
 
-> 最后更新：2026-12-04
+> 最后更新：2026-12-06
 >
-> **当前状态：相机已可用（预览 / 拍照 / 对焦 / 录像）。** 8.1 provider 2.4
-> + HAL1 桥 + 按需 fork 的 4.4 HAL 宿主；预览、2560×1920 JPEG、触控对焦、
-> 720p（1280×720）H.264 + AAC 录像都已实机验证。只有 Camera1 API。
-> 录像的实现细节和已知限制见 §0.1（720p 走 Google 软编码器，约 10 fps）。
+> **当前状态：相机已可用（预览 / 拍照 / 对焦 / 录像 / 第三方扫码）。**
+> 8.1 provider 2.4 + HAL1 桥 + 按需 fork 的 4.4 HAL 宿主；预览、
+> 2560×1920 JPEG、触控对焦、720p（1280×720）H.264 + AAC 硬编码录像都已
+> 实机验证；Camera2 只走 legacy，CameraX 的预览 + ImageAnalysis（扫码）
+> 已通（见 §0.2）。录像的实现细节见 §0.1（720p 走 MTK 硬编码器，实测
+> 约 22 fps）；录像 ION 泄漏已修，见 §0.3。
 >
 > 文中 §7.6、§8.7–§8.9 和 `poc/camera44/ROLLBACK.md` 是 2026-11-25 的
 > 回滚历史，已被 §9–§15 取代，**不要当成现状**。
@@ -579,6 +581,8 @@ Camera1 应用 / cameraserver (8.1)
 
 因为设备上报 `device_version=0x100`，provider 走内置 HAL1 wrapper，
 cameraserver 只允许 **Camera1 API**（Camera2 API 返回 `ERROR_DEPRECATED_HAL`）。
+（2026-12-06 更新：Camera2 legacy/CameraX 的预览 + ImageAnalysis 已通，
+见 §0.2；这里保留早期 bring-up 时的描述。）
 
 ### 7.1 已验证
 
@@ -752,7 +756,8 @@ release 后继续使用。已把它改成"只记录、不释放"（泄漏可接�
   认到 1 颗后置相机；手工模式下 `take_picture` 能拿到合法的
   2560×1920 JPEG。
 - **不可用/未验证**：provider 路径下的连续 preview（会崩）、
-  真实应用的取景显示、Camera2 API（设备是 HAL1，本来就不支持）。
+  真实应用的取景显示、Camera2 API（设备是 HAL1；2026-12-06 已通过
+  Camera2 legacy/CameraX 支持预览 + 扫码，见 §0.2）。
 
 ### 7.7 下次重来的顺序（每步都可单独回滚）
 

@@ -29,8 +29,9 @@ camera44-host        (本目录 camera44_host.c，私有 4.4 库环境)
 ## 关键点
 
 - 原厂 HAL 是 HAL3 **模块**，但设备上报 `device_version=0x100`（HAL1），
-  所以 provider 走内置的 HAL1 wrapper；cameraserver 只允许 **Camera1 API**
-  （Camera2 API 会返回 `ERROR_DEPRECATED_HAL`）。
+  所以 provider 走内置的 HAL1 wrapper；cameraserver 只允许 **Camera1 API**，
+  Camera2 只走 legacy（CameraX 的预览 + ImageAnalysis/扫码已通，见
+  `../../../CAMERA-PORT.md` §0.2）。
 - `camera.default.so`（4.4）里 `libcam_platform.so` 的加载路径被补丁成
   `/data/cam44/libcam_platform.so`（同长度替换）。
 - `cam44_compat.so`（LD_PRELOAD）：
@@ -83,7 +84,8 @@ camera44-host        (本目录 camera44_host.c，私有 4.4 库环境)
 **已部署并可用**：provider 2.4 + 本 proxy + `/system/vendor/bin/camera44_host`
 + `/data/cam44` 的 4.4 闭包 + `/system/etc/media_profiles.xml`。
 Camera App 的预览、2560×1920 拍照、触控对焦、720p（1280×720）H.264+AAC
-录像都正常（见 `../../../CAMERA-PORT.md` §0/§0.1）。720p 已走 4.4 MTK
+录像都正常（见 `../../../CAMERA-PORT.md` §0/§0.1）；Camera2 legacy/CameraX
+的预览 + ImageAnalysis（扫码）也已通（见 §0.2）。720p 已走 4.4 MTK
 硬编码器（`libMtkOmxVenc.so`，实测约 22 fps，CPU 占用极低）；软编码器
 `OMX.google.h264.encoder` 仍在列表里可回退。
 
@@ -103,7 +105,8 @@ Camera App 的预览、2560×1920 拍照、触控对焦、720p（1280×720）H.2
   不还 buffer 的话 MTK HAL 发 10 帧就停，停止录制会 ANR。
 - host 的 `get_memory` 必须 mmap `fd >= 0` 的 ION/ashmem（MTK 4.4 的
   video/preview buffer 都是它分配好传 fd 过来的）；忽略 fd 会得到全 0 帧
-  （录像纯绿）。
+  （录像纯绿）。大块录像 buffer 在 `stop_recording`/`close` 时统一
+  `munmap`（见 `../../../CAMERA-PORT.md` §0.3），不回收会泄漏 ION。
 - MTK 的 `yuv420p` 实际是 YV12，proxy 在转发前交换两个色度平面成 I420，
   颜色才对。
 - 录像对焦：4.4 HAL 的 `focus-mode-values` 不含 `continuous-video`，而
