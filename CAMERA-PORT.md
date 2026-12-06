@@ -46,9 +46,27 @@
 /system/etc/mtk_omx_core.cfg                                          73a6107882541080394a0f220074ac61
 /system/etc/media_codecs.xml                                          fa19cfd79d512153a84d538c014766e6
 /system/etc/init/camera-provider-2-4.rc
+/system/vendor/etc/init/android.hardware.camera.provider@2.4-service.rc   (AOSP 模块自带，已改 stune + seclabel)
 /system/vendor/manifest.xml                                          + ICameraProvider/legacy/0
 /data/cam44/                                                         4.4 依赖闭包 + camera.default.so（真 HAL）
 ```
+
+> **2026-12-07 起上面除 `/data/cam44/` 外的文件已全部进源码**，不再依赖
+> TWRP 手工部署：
+> - provider service/impl 与 `camera.device@1.0/3.2/3.3-impl` 由 `device.mk`
+>   的 `PRODUCT_PACKAGES` 构建；
+> - `camera.default.so`、`camera44_host`、`libMtkOmxVenc.so`、
+>   `libstagefright_memutil.so` 作为 prebuilt 放在
+>   `device/lenovo/b8000/prebuilt/{camera,omx44}/`；
+> - `ICameraProvider/legacy/0` 在 `device/lenovo/b8000/rootdir/manifest.xml`；
+> - 3.4 内核没有 `camera-daemon` cpuset，`hardware/interfaces` 里的
+>   `android.hardware.camera.provider@2.4-service.rc` 已改成
+>   `writepid /dev/stune/foreground/tasks` + `seclabel u:r:init:s0`
+>   （所以设备上是 `/system/vendor/etc/init/...` 而不是旧的
+>   `/system/etc/init/camera-provider-2-4.rc`）。
+>
+> `m systemimage` 产物已包含这些文件，md5 与上表一致（2026-12-07 核对）。
+> `/data/cam44/` 仍在 /data，刷 `system.img` 不会动它。
 
 注意：`/data/cam44/camera44_host`（`5ca4d9c5…`）和
 `/data/cam44/camera_proxy.so`（`1f4f53a4…`）是早期拷贝，**当前不使用**。

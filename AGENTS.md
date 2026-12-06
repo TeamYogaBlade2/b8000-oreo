@@ -25,6 +25,12 @@
   批量核对：`restorecon -n -v -R /system/bin /system/lib /system/vendor` 应输出
   0 条 `Relabeling` 再重启。
 - 截图必须 `screencap -p` 落盘，再 `adb pull`。
+- **每次修复/移植验证通过后，设备 + 源码 + 文档必须三处同步**：设备（部署到
+  `/system` 并实机验证）、源码（`device/lenovo/b8000` 或 AOSP 树里能复现，
+  `m systemimage` 产物里能找到该文件）、文档（`b8000-work/*.md` /
+  `device/lenovo/b8000/*.md` 记录现状、md5、回滚点）。只改设备不改源码，
+  下次全量编译/刷机就会丢；2026-12-06 相机整条链（provider/proxy/host/
+  硬编码器）就是差点只存在于设备上。
 
 ## Moonlight
 
