@@ -46,7 +46,7 @@ WiFi 最终 `system.img`：md5 `dc6446af92376c28942c239849ef3d3f`。
 |---|---|
 | build | `8.1.0`，`Lenovo/aosp_b8000/b8000:8.1.0/OC/aa11251209:userdebug/test-keys` |
 | WiFi | `wlan0 00:08:22:77:bd:18`、`Wi-Fi is enabled`、`wlan.driver.status=ok`、HAL `CapEff=0x3000`、`153/190` 在；`ping` 网关/外网 0% 丢包 |
-| 硬解库 | 2026-12-01 快照：`libstagefright 13a6ec10`、`libstagefright_omx 9b4f29c2`、`media_codecs.xml 8715f604`、`b8000-media.rc 6317faaf`；**`libhwui` 实机 `31db22b3`**（镜像构建值 `f91094bb`）。**2026-12-06 更新：`libui` 已变为 `eb7666d1`（CameraX 扫码），`libandroid_runtime` 为 `39a4bbf5`**，以 `AGENTS.md` 基线和 `CAMERA-PORT.md` §0.2 为准 |
+| 硬解库 | 2026-12-07 实机核对：`libstagefright 13a6ec10`、`libstagefright_omx 9b4f29c2`、`media_codecs.xml fa19cfd7`（12-04 相机/MTK 编码器；旧值 8715f604）、`b8000-media.rc 6317faaf`；**`libhwui` 实机 `31db22b3`**（含 9888e851 逐行上传；`f91094bb` 是已废弃的 pbuffer 构建，不是当前源码构建值）。`libui eb7666d1`（CameraX 扫码）、`libandroid_runtime 39a4bbf5`（Camera2 legacy），以 `AGENTS.md` 基线和 `CAMERA-PORT.md` §0.2 为准 |
 | 传感器 | AL3320B `3-001c`（`als_raw` 可读）、BMA255 `3-0011`、BMM050 `3-0013`；`/dev/input/event*` 存在 |
 | 振动 | `/sys/class/timed_output/vibrator/enable`、HIDL `vibrator-1-0` running |
 | 音频 | `/dev/snd/*`、`audio-hal-2-0` / `audioserver` running |

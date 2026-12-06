@@ -43,10 +43,10 @@
 13a6ec10560db1c69aed7652b9b3cbbe  /system/lib/libstagefright.so
 9b4f29c24b51a038488d61a3927511d1  /system/lib/libstagefright_omx.so
 eb7666d1f80c8d7b86d3f527e2f83e13  /system/lib/libui.so   # 2026-12-06：+lockYCbCr YV12 回退（CameraX 扫码）
-31db22b383bbec3a746d8b319b35d833  /system/lib/libhwui.so   # 2026-12-01 实机；镜像构建值 f91094bb（设备为 11-30 状态）
+31db22b383bbec3a746d8b319b35d833  /system/lib/libhwui.so   # 2026-12-07 实机核对；含 9888e851 逐行上传。f91094bb 是已废弃的 pbuffer 构建（b8000-artifacts），不是当前源码构建值
 39a4bbf5d9c6f653e9124fcc33e56158  /system/lib/libandroid_runtime.so   # 2026-12-06：Camera2 legacy 输出 sticky transform 置 0
 6317faaf653a788dafa315fef847ceae  /system/etc/init/b8000-media.rc
-8715f6044cb763c1853713801d7bb1a2  /system/etc/media_codecs.xml
+8715f6044cb763c1853713801d7bb1a2  /system/etc/media_codecs.xml   # 2026-12-07 实机已是 fa19cfd79d512153a84d538c014766e6（12-04 相机/MTK 编码器）；8715f604 是旧值
 ```
 
 2026-12-06 更新：`libui` / `libandroid_runtime` 是 Camera2 legacy
