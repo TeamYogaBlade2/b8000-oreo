@@ -14,6 +14,16 @@
 - **禁止在 Android 运行时写 /system**。system 改动一律走 TWRP：
   `adb reboot recovery` → `mount /system` → 分块 push 到 `/data/local/tmp` →
   busybox cat 合并 → cp → `sync; umount; reboot`。
+- **TWRP 往 `/system` 放文件后必须补 SELinux 标签**。TWRP 的 `cp` 会重建
+  inode，文件标签退化成 `u:object_r:system_file:s0`；init 随后报
+  `service <name> does not have a SELinux domain defined` 并拒绝启动该服务。
+  2026-12-06 `healthd` 就是这样丢标签 → `batteryproperties` 没注册 →
+  `BatteryService.onStart` NPE → `system_server` 每 ~8s 崩一次、卡开机动画。
+  修复：TWRP 里 `mount /system` 后 `/sbin/chcon u:object_r:<x>_exec:s0 <path>`
+  （TWRP 自带的 4.4 linker 跑不了 `/system/bin/toybox`）；正确标签用运行时的
+  `restorecon -n -v <path>` 查（会打印 `Relabeling ... to u:object_r:..._exec:s0`）。
+  批量核对：`restorecon -n -v -R /system/bin /system/lib /system/vendor` 应输出
+  0 条 `Relabeling` 再重启。
 - 截图必须 `screencap -p` 落盘，再 `adb pull`。
 
 ## Moonlight
