@@ -25,6 +25,11 @@
   批量核对：`restorecon -n -v -R /system/bin /system/lib /system/vendor` 应输出
   0 条 `Relabeling` 再重启。
 - 截图必须 `screencap -p` 落盘，再 `adb pull`。
+- 主机侧 dexpreopt（2026-12-07 已打通）：Linux >= 6.x 不采纳低于 `mmap_base`
+  的 mmap 提示地址，`art/runtime/mem_map.cc` 在主机侧（`#ifndef __ANDROID__`）
+  对 image loader 强制 `MAP_FIXED`；构建时 `export ANDROID_DATA=<可写目录>`。
+  所以 `m systemimage -j8` 即可，不需要 `WITH_DEXPREOPT=false`，镜像自带
+  boot image 和预置 odex。
 - **每次修复/移植验证通过后，设备 + 源码 + 文档必须三处同步**：设备（部署到
   `/system` 并实机验证）、源码（`device/lenovo/b8000` 或 AOSP 树里能复现，
   `m systemimage` 产物里能找到该文件）、文档（`b8000-work/*.md` /
@@ -55,6 +60,13 @@ eb7666d1f80c8d7b86d3f527e2f83e13  /system/lib/libui.so   # 2026-12-06：+lockYCb
 关键架构（§13.3）：MTK AVC + Surface 走 ByteBuffer + `SoftwareRenderer`
 解耦，组件 buffer 只读（DPB 安全）。VLC 等应用靠
 `ACodec::queryCapabilities()` 补的 `COLOR_FormatSurface` + profile 才走硬解。
+
+MTK OMX 硬解/硬编 blob 已进源码：`device/lenovo/b8000/prebuilt/omx44/`
+（libstagefrighthw、libMtkOmxCore、libMtkOmxVdec、libvcodecdrv、libvcodec_oal、
+libvcodec_utility、libmmprofile、libsched、libmp4enc_xa.ca7、libMtkOmxVenc、
+libstagefright_memutil），由 `device.mk` 装到 `/system/lib`；
+`libMtkOmxVdec.so` 已 patchelf 加 `DT_NEEDED libb8000_omxshim.so`，shim 由
+`media/omxshim.cpp` 构建（`PRODUCT_PACKAGES += libb8000_omxshim`）。
 
 无蜂窝：`device.mk` filter-out `TeleService`/`MmsService`/`Telecom` +
 `ro.radio.noril=1`，overlay 关闭 voice/SMS 能力（见 `DEVICE-NOTES.md` §8）。

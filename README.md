@@ -89,8 +89,13 @@ WiFi 最终 `system.img`：md5 `dc6446af92376c28942c239849ef3d3f`。
 cd ~/source/android-go
 source env.sh && source build/envsetup.sh
 lunch aosp_b8000-userdebug
-m systemimage -j8 WITH_DEXPREOPT=false
+export ANDROID_DATA=/tmp/opencode/android-data
+m systemimage -j8
 ```
+
+> 2026-12-07 起主机侧 dexpreopt 已打通（`art/runtime/mem_map.cc` 主机侧强制
+> `MAP_FIXED` + `ANDROID_DATA` 指向可写目录），不再需要
+> `WITH_DEXPREOPT=false`；镜像自带 boot image 和预置 odex。
 
 **设备侧 adb 正常**（`adb shell` / `adb pull` 可用）。大文件传输**只用 MTP**
 （VirtualBox 下 USB `adb push` 约 5 秒会断，microSD 中转也出现过损坏）：
