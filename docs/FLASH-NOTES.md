@@ -18,7 +18,7 @@ lk 靠 **MTK 头里的名字**区分 boot / recovery：
 屏幕停在 Lenovo logo 约 20 秒、然后一闪重启、无限循环，
 adb / fastboot 都不出现（看起来像“内核坏了”，其实是头名字错了）。
 
-`scripts/pack-boot.py` 只打 **boot**（固定写 `KERNEL`/`ROOTFS`）；
+`b8000-work/scripts/pack-boot.py` 只打 **boot**（固定写 `KERNEL`/`ROOTFS`）；
 要打 recovery，用 TWRP 树里的 `twrp/make-mtk-image.sh` 并设
 `RAMDISK_NAME=RECOVERY`。
 

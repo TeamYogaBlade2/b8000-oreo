@@ -125,7 +125,7 @@ WSEGL 实际用的正是 `+0x54`(query) / `+0x58`(perform) / `+0x60`(dequeueBuff
 
 ## 6. libIMGegl.so 的递归普查（找 §E.1 的爆栈源）
 
-对 287 个函数建直接调用图，求强连通分量（`scripts/FindRecursion.java`），
+对 287 个函数建直接调用图，求强连通分量（`b8000-work/scripts/FindRecursion.java`），
 **只有 3 处**存在环：
 
 | 环 | 函数 | 判断 |
@@ -171,7 +171,7 @@ GPU 驱动源码从未公开。二进制 `.comment` 为 `GCC: (GNU) 4.7`，与 4
 
 ## 8. libIMGegl.so 的间接调用普查
 
-`scripts/CallInd.java`：遍历 287 个函数，共 **215 处** `COMPUTED_CALL/JUMP`。
+`b8000-work/scripts/CallInd.java`：遍历 287 个函数，共 **215 处** `COMPUTED_CALL/JUMP`。
 集中在 `IMGeglMakeCurrent_impl`(12)、`IMGeglCreateImageKHR`(11)、
 `KEGLRecreateDrawable`(8)、`IMGeglCopyBuffers`(7)、`IMGeglSwapBuffers`(5)。
 
@@ -213,7 +213,7 @@ if (node == 0) {                       /* 没有可用块 */
 **它符合「40 字节帧 + 完全相同栈帧」的爆栈特征，但与 drawable/首帧路径无关**，
 除非崩溃前 SF 正在上传顶点/纹理数据。目前只能算「候选，未证实」。
 
-## 10. 40 字节帧扫描（`scripts/FrameScan.java`）
+## 10. 40 字节帧扫描（`b8000-work/scripts/FrameScan.java`）
 
 按「帧 = push 寄存器数×4 + sub sp」统计：
 

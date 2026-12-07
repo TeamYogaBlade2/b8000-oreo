@@ -8,7 +8,7 @@
 #
 #   adb root; adb remount
 #   adb push $BLOBS/pvr/* /data/local/tmp/pvr/
-#   adb push b8000-work/install-pvr-window.sh /data/local/tmp/
+#   adb push b8000-work/scripts/install-pvr-window.sh /data/local/tmp/
 #   adb shell sh /data/local/tmp/install-pvr-window.sh
 #   adb reboot
 #

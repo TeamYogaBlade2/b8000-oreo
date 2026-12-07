@@ -115,7 +115,7 @@
 
 ## 五、安装 / 回滚
 
-- 安装脚本：`install-pvr-window.sh`
+- 安装脚本：`b8000-work/scripts/install-pvr-window.sh`
 - 恢复脚本：`recovery/restore-graphics.sh`
 - 备份：`backups/`（boot 分区、system 图形栈）
 - 大文件推送：`split -b 100000` 分片 → 逐片 `adb push` → 设备上 `cat c* > file`
@@ -164,7 +164,7 @@ UTF-16 字符串 `"android.ui.Surf..."` —— 这就是铁证。
 
 ## 八、稳定性测试结果（2026-11-09 18:35 ~ 19:02，27 分钟）
 
-脚本：`stability-test.sh`（每分钟采样，每 5 分钟一轮 UI 负载：
+脚本：`b8000-work/scripts/stability-test.sh`（每分钟采样，每 5 分钟一轮 UI 负载：
 通知栏展开/收起 → 桌面滑动 → 设置 → 返回 → 时钟 → 回桌面 → 解除锁屏）。
 
 | 指标 | 起 | 止 | 结论 |

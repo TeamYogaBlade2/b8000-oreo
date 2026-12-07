@@ -22,7 +22,7 @@ cd $KERNEL
 ```
 产物 `kernel_blade10.bin`：3,412,272 字节（eng 版是 3,432,184，**小 19,912 字节**）。
 
-打包 boot（`scripts/pack-boot.py`，按备份镜像逆向出的 MTK 布局）：
+打包 boot（`b8000-work/scripts/pack-boot.py`，按备份镜像逆向出的 MTK 布局）：
 ramdisk 沿用 `out/target/product/b8000/ramdisk.img`（与已刷入的一致）。
 
 ## 结果
