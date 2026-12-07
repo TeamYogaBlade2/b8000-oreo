@@ -57,7 +57,7 @@ listed at the end.
 | `$AOSP/device/lenovo/b8000` | Device tree: `device.mk`, overlay, `rootdir/`, `prebuilt/` (vendor blobs), camera bridge, `blob.md` |
 | `$AOSP/b8000-work` | This repository: porting docs, scripts, probes, bundles |
 | `$KERNEL` | 3.4.67 kernel sources (camera/lens/alsps/combo/sound/usb changes) |
-| `$TWRP44` | TWRP 4.4 build tree; the B8000 TWRP port lives in `$SRC/lenovo_b6000-8000_kernel_source/twrp` |
+| `$TWRP44` | TWRP 4.4 build tree; the B8000 TWRP port lives in `$SRC/lenovo_b8000-twrp` |
 
 ## Building
 
@@ -160,7 +160,7 @@ Partition layout (B8000-F):
 ### 0.2 First flash (stock 4.4 → 8.1)
 
 1. **Install TWRP**: write the recovery image produced by
-   `$SRC/lenovo_b6000-8000_kernel_source/twrp`
+   `$SRC/lenovo_b8000-twrp`
    (`twrp/build-stockkernel-twrp.sh`):
 
    ```sh
@@ -271,7 +271,7 @@ restorecon -n -v -R /system/bin /system/lib
 |---|---|
 | [AOSP `android-8.1.0_r81`](https://android.googlesource.com/platform/manifest) + Android Go (`go_defaults_common.mk`) | Target baseline |
 | Lenovo B6000/B8000 open-source kernel (3.4.67) | Kernel baseline (camera/lens/alsps/combo/sound/usb changes) |
-| TWRP 4.4 tree (`$TWRP44`) | Recovery; B8000 config/packaging in `$SRC/lenovo_b6000-8000_kernel_source/twrp` |
+| TWRP 4.4 tree (`$TWRP44`) | Recovery; B8000 config/packaging in `$SRC/lenovo_b8000-twrp` |
 | ASUS ME173X (MT6589) LineageOS 14.1 device tree | Public reference for PowerVR/EGL/window path, notes in `docs/archive/display-gpu/REFERENCE-ME173X.md` |
 | Stock 4.2.2 factory package / 4.4.2 full-disk dump | Source of MTK 4.4 blobs and firmware, index in `docs/FIRMWARE.md`; what ships and where it comes from in `../device/lenovo/b8000/blob.md` |
 

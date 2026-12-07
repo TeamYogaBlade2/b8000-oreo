@@ -51,7 +51,7 @@
 | `$AOSP/device/lenovo/b8000` | 设备树：`device.mk`、overlay、`rootdir/`、`prebuilt/`（厂商 blob）、相机桥、`blob.md` |
 | `$AOSP/b8000-work` | 本仓库：移植文档、脚本、探针、bundle |
 | `$KERNEL` | 3.4.67 内核源码（camera/lens/alsps/combo/sound/usb 等改动） |
-| `$TWRP44` | TWRP 4.4 构建树；B8000 的 TWRP 移植在 `$SRC/lenovo_b6000-8000_kernel_source/twrp` |
+| `$TWRP44` | TWRP 4.4 构建树；B8000 的 TWRP 移植在 `$SRC/lenovo_b8000-twrp` |
 
 ## 编译
 
@@ -147,7 +147,7 @@ boot 分区只有 6 MiB，脚本会打印 `image size` / `spare` 并在超限时
 
 ### 0.2 首次刷机（原厂 4.4 → 8.1）
 
-1. **装 TWRP**：recovery 分区写 `$SRC/lenovo_b6000-8000_kernel_source/twrp`
+1. **装 TWRP**：recovery 分区写 `$SRC/lenovo_b8000-twrp`
    构建出的 TWRP 镜像（`twrp/build-stockkernel-twrp.sh` 产物）：
 
    ```sh
@@ -251,7 +251,7 @@ restorecon -n -v -R /system/bin /system/lib
 |---|---|
 | [AOSP `android-8.1.0_r81`](https://android.googlesource.com/platform/manifest) + Android Go（`go_defaults_common.mk`） | 移植目标基线 |
 | Lenovo B6000/B8000 开源内核（3.4.67） | 内核基线（camera/lens/alsps/combo/sound/usb 改动都在此树上） |
-| TWRP 4.4 树（`$TWRP44`） | recovery；B8000 的配置/打包脚本在 `$SRC/lenovo_b6000-8000_kernel_source/twrp` |
+| TWRP 4.4 树（`$TWRP44`） | recovery；B8000 的配置/打包脚本在 `$SRC/lenovo_b8000-twrp` |
 | ASUS ME173X（MT6589）LineageOS 14.1 设备树 | PowerVR/EGL/窗口路径的公开参考，笔记见 `docs/archive/display-gpu/REFERENCE-ME173X.md` |
 | 原厂 4.2.2 工厂包 / 4.4.2 全盘 dump | MTK 4.4 blob 与固件来源，索引见 `docs/FIRMWARE.md`；用到哪些、来自哪里见 `../device/lenovo/b8000/blob.md` |
 

@@ -577,7 +577,7 @@ script -qec "./makeMtk -t -o=TARGET_BUILD_VARIANT=user blade10 r k" /dev/null
 `vmlinux` 里 `freezer_subsys`、`devices_subsys`、`key_alloc`、`owner_mt_reg` 都在，
 运行内核的 kallsyms 里 `devcgroup_*`(8)、`freezer_*`(8)、`key_alloc`(6)、`ct_tg*`(14) 全部命中。
 
-备份/回滚产物（`$SRC/lenovo_b6000-8000_kernel_source/twrp/out/`）：
+备份/回滚产物（`$SRC/lenovo_b8000-twrp/out/`）：
 
 | 文件 | 用途 |
 |---|---|
@@ -771,7 +771,7 @@ boot.img 随后用 `make-mtk-image.sh` 打。
 |---|---|
 | TWRP / 工具链 / 打包脚本 | `$SRC/lenovo_b6000-8000_kernel_source`（`twrp/`、`build-twrp.sh`） |
 | 3.4.67 内核树（可用基线） | `$KERNEL` |
-| 3.4.67 缺失文件说明 | `$SRC/lenovo_b6000-8000_kernel_source/twrp/kernel/mt6589-3.4.67-missing/` |
+| 3.4.67 缺失文件说明 | `$SRC/lenovo_b8000-twrp/kernel/mt6589-3.4.67-missing/` |
 | Lenovo 4.4 源码（含 stock recovery、roots.cpp） | `$FACTORY_RAW` |
 | TWRP 4.4 构建树 | `$TWRP44` |
 | 本次调查产物（stock ramdisk、未 sparse 的 system.img） | `$WORK/boot/`（重启会消失，需要就转存） |
@@ -1323,7 +1323,7 @@ on charger
 `class_start charger` 启动不到东西 → 黑屏。
 
 #### 恢复手段（已验证可用）
-`$SRC/lenovo_b6000-8000_kernel_source/twrp/out/boot-4.4-backup.img`
+`$SRC/lenovo_b8000-twrp/out/boot-4.4-backup.img`
 **就是完整的原厂 boot 备份**，格式已核对：
 
 ```
@@ -3025,7 +3025,7 @@ Visible layers: ImageWallpaper / Launcher / StatusBar
 
 | 项 | 值 |
 |---|---|
-| 文件 | `$SRC/lenovo_b6000-8000_kernel_source/twrp/out/boot-b8000-p65.img` |
+| 文件 | `$SRC/lenovo_b8000-twrp/out/boot-b8000-p65.img` |
 | md5 | `d8c6519fc4db6371d35052f05f223af9` |
 | sectors | 9956 |
 | kernel | `zImage-v16`（`#27`，3.4.67） |
@@ -4608,7 +4608,7 @@ source ./mbldenv.sh
 ./mk blade10 remake kernel       # 语法: mk <project> <action> [module]
 # zImage -> out/target/product/blade10/obj/KERNEL_OBJ/arch/arm/boot/zImage
 
-cd $SRC/lenovo_b6000-8000_kernel_source/twrp
+cd $SRC/lenovo_b8000-twrp
 RAMDISK_NAME=ROOTFS ./make-mtk-image.sh <上面的 zImage> \
   $AOSP/out/target/product/b8000/ramdisk.img \
   out/boot-b8000-p68.img

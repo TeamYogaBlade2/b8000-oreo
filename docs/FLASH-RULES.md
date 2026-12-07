@@ -157,7 +157,7 @@ dd if=/dev/block/mmcblk0p5 of=/external_sd/system.img                           
 |---|---|---|---|---|
 | system | `out/target/product/b8000/system.img` | 1 GiB | `fea408185e54bc92289539cc22493ba2` | ✅ 一致（设备 `mmcblk0p5` 回读同 md5） |
 | boot | `b8000-work/backups/boot-6M-20261206-gpt-usb.img` | 4,728,832 | `b2119c8b0d4ea76f05ca408acd08508d` | ✅ 一致（`mmcblk0` @ `0x2180000` 回读 6 MiB） |
-| recovery | `$SRC/lenovo_b6000-8000_kernel_source/twrp/out/twrp-stockkernel-b8000f.img`（自编译内核 + 最新 TWRP ramdisk） | 5,795,840 | `5c70d2c06f35bc73c020a6dd2b94dceb` | ✅ 一致（2026-12-08 写入并回读校验） |
+| recovery | `$SRC/lenovo_b8000-twrp/out/twrp-stockkernel-b8000f.img`（自编译内核 + 最新 TWRP ramdisk） | 5,795,840 | `5c70d2c06f35bc73c020a6dd2b94dceb` | ✅ 一致（2026-12-08 写入并回读校验） |
 
 说明：
 
