@@ -57,7 +57,7 @@ listed at the end.
 | `$AOSP/device/lenovo/b8000` | Device tree: `device.mk`, overlay, `rootdir/`, `prebuilt/` (vendor blobs), camera bridge, `blob.md` |
 | `$AOSP/b8000-work` | This repository: porting docs, scripts, probes, bundles |
 | `$KERNEL` | 3.4.67 kernel sources (camera/lens/alsps/combo/sound/usb changes) |
-| `$TWRP44` | TWRP 4.4 build tree; the B8000 TWRP port lives in `$SRC/lenovo_b8000-twrp` |
+| `$TWRP44` | TWRP 4.4 build tree (not kept locally; re-`repo sync` per `lenovo_b8000-twrp/README.md` §6.4) |
 
 ## Building
 
@@ -305,6 +305,7 @@ restorecon -n -v -R /system/bin /system/lib
 | `docs/archive/bluetooth/` | Bluetooth 8.1 stack + 4.4 RE |
 | `docs/archive/power/` | Power-key hang, charger mode, kernel fixes |
 | `docs/archive/misc/PORTING-PLAN.md` | 2026-11 porting plan and bring-up log (historical; see README for current state) |
+| `docs/archive/misc/LENOVO-SOURCE-NOTES.md` | Working notes on the Lenovo 3.4.5 source package (kernel build traps, touch/display, ramdisk; package deleted) |
 
 ## Restoring sources from bundles
 

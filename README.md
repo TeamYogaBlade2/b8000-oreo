@@ -51,7 +51,7 @@
 | `$AOSP/device/lenovo/b8000` | 设备树：`device.mk`、overlay、`rootdir/`、`prebuilt/`（厂商 blob）、相机桥、`blob.md` |
 | `$AOSP/b8000-work` | 本仓库：移植文档、脚本、探针、bundle |
 | `$KERNEL` | 3.4.67 内核源码（camera/lens/alsps/combo/sound/usb 等改动） |
-| `$TWRP44` | TWRP 4.4 构建树；B8000 的 TWRP 移植在 `$SRC/lenovo_b8000-twrp` |
+| `$TWRP44` | TWRP 4.4 构建树（本地已清理；需要时按 `lenovo_b8000-twrp/README.md` §6.4 重新 `repo sync`） |
 
 ## 编译
 
@@ -285,6 +285,7 @@ restorecon -n -v -R /system/bin /system/lib
 | `docs/archive/bluetooth/` | 蓝牙 8.1 栈 + 4.4 逆向 |
 | `docs/archive/power/` | 电源键卡死、关机充电、内核修复 |
 | `docs/archive/misc/PORTING-PLAN.md` | 2026-11 的移植方案与 bring-up 日志（历史；现状看 README） |
+| `docs/archive/misc/LENOVO-SOURCE-NOTES.md` | Lenovo 3.4.5 源码包的工作笔记（内核构建坑、触摸/显示、ramdisk；包已删除） |
 
 ## 从 bundle 恢复源码
 

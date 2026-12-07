@@ -12,7 +12,8 @@ MT8125 (as MT6589) · Linux 3.4.67 · 1 GB RAM · 1280x800 · eMMC
 > 标 `[源码]` 的条目是读 AOSP/LineageOS 15.1 源码确认的，标 `[推断]` 的
 > 条目尚未在设备上验证。
 >
-> 基线仓库：`$SRC/lenovo_b6000-8000_kernel_source`（TWRP + 工具链，已可用）
+> 基线仓库：`$SRC/lenovo_b8000-twrp`（TWRP 移植；原 Lenovo 源码包已于
+> 2026-12-08 删除，笔记见 `docs/archive/misc/LENOVO-SOURCE-NOTES.md`）
 > 基线内核：`$KERNEL`（3.4.67，已能起来）
 
 ---
@@ -62,7 +63,7 @@ javac     MISSING  ← 必须解决
 网络（`curl -o /dev/null -w %{http_code}`）：`github.com` 200、`android.googlesource.com` 200、
 `deb.debian.org` 200、`archive.ubuntu.com` 200、`pypi.org` 200、`api.adoptium.net` 200。
 
-> **注意**：`$SRC/lenovo_b6000-8000_kernel_source/AGENTS.md` §12.3 写"只有
+> **注意**：`docs/archive/misc/LENOVO-SOURCE-NOTES.md` §12.3 写"只有
 > api.github.com 可达、git clone 会失败"，这条**已经过时**，可以按本文件为准更新。
 
 ### 1.2 必须先做的几件事
@@ -505,7 +506,7 @@ staging 目录的分项：`app` 118 M、`priv-app` 114 M、`lib` 105 M、`framew
 ## 7. 分阶段路线
 
 每阶段都写了"检查点"和"回退"，照
-`$SRC/lenovo_b6000-8000_kernel_source/AGENTS.md` §9 的实验方法论走。
+`docs/archive/misc/LENOVO-SOURCE-NOTES.md` §9 的实验方法论走。
 
 ### P0 环境与工具链（1–2 天）
 
@@ -716,7 +717,7 @@ boot.img 随后用 `make-mtk-image.sh` 打。
 
 本次新增：
 
-* **不要从 `$SRC/android_device_lenovo_b8000` 起步**：那是 TWRP 生成器的骨架，
+* **不要从 GitHub 上的 `TeamYogaBlade2/android_device_lenovo_b8000` 起步**：那是 TWRP 生成器的骨架，
   `TARGET_USES_64_BIT_BINDER := true`（必挂）、
   `BOARD_*IMAGE_PARTITION_SIZE := 4517888`（实际 6 291 456）、
   `recovery.fstab` 用 p5=fac/p6=system（本机 p5=system）、
@@ -769,7 +770,7 @@ boot.img 随后用 `make-mtk-image.sh` 打。
 
 | 内容 | 路径 |
 |---|---|
-| TWRP / 工具链 / 打包脚本 | `$SRC/lenovo_b6000-8000_kernel_source`（`twrp/`、`build-twrp.sh`） |
+| TWRP / 工具链 / 打包脚本 | `$SRC/lenovo_b8000-twrp`（原 `twrp/`） |
 | 3.4.67 内核树（可用基线） | `$KERNEL` |
 | 3.4.67 缺失文件说明 | `$SRC/lenovo_b8000-twrp/kernel/mt6589-3.4.67-missing/` |
 | Lenovo 4.4 源码（含 stock recovery、roots.cpp） | `$FACTORY_RAW` |
@@ -944,9 +945,9 @@ cd $AOSP
 make -j4 WITH_DEXPREOPT=false init out/target/product/b8000/ramdisk.img
 
 # 2) 打包 boot 镜像（注意 ROOTFS）
-cd $SRC/lenovo_b6000-8000_kernel_source
-RAMDISK_NAME=ROOTFS ./twrp/make-mtk-image.sh twrp/out/zImage-v5 \
-    $AOSP/out/target/product/b8000/ramdisk.img twrp/out/boot-b8000-pN.img
+cd $SRC/lenovo_b8000-twrp
+RAMDISK_NAME=ROOTFS ./make-mtk-image.sh out/zImage-v5 \
+    $AOSP/out/target/product/b8000/ramdisk.img out/boot-b8000-pN.img
 
 # 3) 在 TWRP 里刷入 boot 分区并重启
 cd $AOSP && ./test-v3.sh pN

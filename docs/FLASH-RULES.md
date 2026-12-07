@@ -168,13 +168,24 @@ dd if=/dev/block/mmcblk0p5 of=/external_sd/system.img                           
 - system 是**逐文件一致**：设备 `/system` 与构建目录的 1796 个普通文件
   md5 全部相同。
 
-### 7.1 重建 TWRP（两个会导致卡 logo 重启的坑）
+### 7.1 重建内核与 TWRP（两个会导致卡 logo 重启的坑）
+
+内核（3.4.67，`$KERNEL`）用 MTK 自带的 `makeMtk` 编：
 
 ```sh
-cd $SRC/lenovo_b6000-8000_kernel_source
-# 内核用自己编的：SRC_ZIMAGE 指向自编译 zImage；不给则从 rec.img 抽原厂内核
-SRC_ZIMAGE=$WORK/44/zImage-our4 ./twrp/build-stockkernel-twrp.sh
-# 产物：twrp/out/twrp-stockkernel-b8000f.img（脚本默认 SLIM=0）
+cd $KERNEL
+export PATH=$PWD/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.6/bin:$PWD/prebuilts/gcc/linux-x86/arm/arm-eabi-4.6/bin:$PATH
+script -qec "./makeMtk -t -o=TARGET_BUILD_VARIANT=user blade10 r k" /dev/null
+# 产物：out/target/product/blade10/obj/KERNEL_OBJ/arch/arm/boot/zImage
+```
+
+再用这个 zImage 打 TWRP：
+
+```sh
+cd $SRC/lenovo_b8000-twrp
+SRC_ZIMAGE=$KERNEL/out/target/product/blade10/obj/KERNEL_OBJ/arch/arm/boot/zImage \
+  ./build-stockkernel-twrp.sh
+# 产物：out/twrp-stockkernel-b8000f.img（脚本默认 SLIM=0）
 ```
 
 1. **ramdisk 不能去掉 `/sepolicy`**：原厂内核和自编译内核都开着 SELinux，

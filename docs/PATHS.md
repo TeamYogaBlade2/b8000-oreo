@@ -8,7 +8,7 @@
 | `$AOSP` | AOSP 源码树根（`build/envsetup.sh` 所在目录） |
 | `$KERNEL` | 该设备的内核源码树根 |
 | `$FACTORY` | 原厂固件包目录（preloader/lk/boot/recovery/system/scatter 等） |
-| `$TWRP44` | 4.4 的 TWRP 源码树（`system/core/include` 等） |
+| `$TWRP44` | 4.4 的 TWRP 源码树（`system/core/include` 等；本地不保留，按需 `repo sync`） |
 | `$WORK` | 任意可写的临时工作目录（放 dump、中间产物、日志） |
 | `$TOOLS` | 本地工具安装目录（Ghidra、反编译工具等） |
 | `$FIRMWARE` | 放原厂镜像 dump 的目录（只读） |

@@ -193,7 +193,7 @@
   的 Vdec/vcodecdrv blob 同一 ROM）里有 `libMtkOmxVenc.so`（186020 B，
   md5 `dd1f1033…`）和它需要的 `libstagefright_memutil.so`；两个文件已
   备份到 `b8000-work/backups/omx44/`。解码器移植
-  用的 2014 年 `lenovo_b6000-8000_kernel_source/target_bin/system.img`
+  用的 2014 年 `$FACTORY/target_bin/system.img`
   里的 Venc 是另一版（54652 B），`DpBlitStream::setSrcBuffer` 等 ABI
   对不上，**不能用**。
 - 部署：`/system/lib/libMtkOmxVenc.so`、`/system/lib/libstagefright_memutil.so`；

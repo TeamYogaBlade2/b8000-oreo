@@ -140,6 +140,8 @@ bundle 里只有 `HEAD` 一个引用（因为 repo 检出是 detached HEAD），
 ## 没有包含的仓库
 
 - `b8000-work`：按约定不打 bundle。
-- 内核 `android_kernel_lenovo_b8000-new`、TWRP
-  `lenovo_b6000-8000_kernel_source`：都不在 AOSP 的 repo 树里，
-  不属于「AOSP 仓库」。需要的话单独打包或提交。
+- 内核 `android_kernel_lenovo_b8000-new`：不在 AOSP 的 repo 树里，需要的话
+  单独打包或提交。
+- 原 `lenovo_b6000-8000_kernel_source`（Lenovo 3.4.5 源码包）已于
+  2026-12-08 删除；其中的 TWRP 部分已独立成 `lenovo_b8000-twrp`，
+  bundle 就在本目录。

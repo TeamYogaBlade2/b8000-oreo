@@ -44,7 +44,7 @@ MediaRecorder / MediaCodec (camera 录像)
 
 `libMtkOmxVenc.so` 必须用和 Vdec/vcodecdrv 同一 ROM 的版本
 （`$WORK/44/system.img`，186020 B，md5 `dd1f1033…`）；
-2014 年 `lenovo_b6000-8000_kernel_source/target_bin/system.img` 里的
+2014 年 `$FACTORY/target_bin/system.img` 里的
 54 KB 版本 `DpBlitStream` 等 ABI 对不上。编码器不需要给
 ACodec/OMXNodeInstance 打补丁，720p 约 22 fps、`media.codec` 几乎不占 CPU。
 
