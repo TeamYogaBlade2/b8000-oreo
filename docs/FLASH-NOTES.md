@@ -78,7 +78,7 @@ dd if=/dev/block/mmcblk0p5 of=/external_sd/system.img
 |---|---|---|---|---|
 | system | `out/target/product/b8000/system.img` | 1 GiB | `fea408185e54bc92289539cc22493ba2` | ✅ 一致（设备 `mmcblk0p5` 回读同 md5） |
 | boot | `b8000-work/backups/boot-6M-20261206-gpt-usb.img` | 4,728,832 | `b2119c8b0d4ea76f05ca408acd08508d` | ✅ 一致（`mmcblk0` @ `0x2180000` 回读 6 MiB） |
-| recovery | 设备上是 2026-10-18 构建的 TWRP（`ro.build.display.id` 里的 `eng.aa.20261018.030536`）；本地 `$TWRP44/out/twrp-*.img` 都比它新、md5 对不上。设备内容已转存为 `b8000-work/backups/twrp-device-20261018-6M.img` | 6 MiB | `d39f338bcf4a32cf493f0f86c0021d91` | ⚠ 本地没有同一份文件（功能上是 TWRP，能正常刷写） |
+| recovery | `$SRC/lenovo_b6000-8000_kernel_source/twrp/out/twrp-stockkernel-b8000f.img`（用我们自编译内核 + 最新 TWRP ramdisk 重建；`SLIM=0` + `xz -C crc32`） | 5,795,840 | `5c70d2c06f35bc73c020a6dd2b94dceb` | ✅ 一致（2026-12-08 写入并回读校验） |
 
 说明：
 
@@ -92,3 +92,24 @@ dd if=/dev/block/mmcblk0p5 of=/external_sd/system.img
 - 需要让 recovery 也对应一个仓库产物时：用 `$TWRP44`
   （`twrp/build-stockkernel-twrp.sh`）重新构建，按 `README.md` 的 recovery
   偏移写入并回读校验，然后在本文/README 里记录它的 md5。
+
+### 5.1 重建 TWRP（2026-12-08 修正：两个会导致卡 logo 重启的坑）
+
+```sh
+cd $SRC/lenovo_b6000-8000_kernel_source
+# 内核用自己编的：SRC_ZIMAGE 指向自编译 zImage；不给则从 rec.img 抽原厂内核
+SRC_ZIMAGE=$WORK/44/zImage-our4 ./twrp/build-stockkernel-twrp.sh
+# 产物：twrp/out/twrp-stockkernel-b8000f.img（脚本现在默认 SLIM=0）
+```
+
+两个坑（都表现为“显示第一屏后立刻重启”）：
+
+1. **ramdisk 不能去掉 `/sepolicy`**：原厂内核和自编译内核都开着 SELinux，
+   TWRP 的 `init` 加载 policy 失败会执行
+   `SELinux: Failed to load policy; rebooting into recovery mode`。
+   `SLIM=1` 会删 sepolicy，所以默认已改为 `SLIM=0`。
+2. **ramdisk 的 XZ 必须用 CRC32**：`xz` 默认 CRC64，内核的 XZ 解码器不支持，
+   解压失败同样重启。脚本固定 `xz -9 -C crc32 -T0`。
+
+写入位置仍是 recovery 的物理偏移 `0x2780000`（`seek=80896`，6 MiB）；
+写不满 6 MiB 时要把尾部补零，回读 md5 才能和“镜像补零后的 md5”对上。
