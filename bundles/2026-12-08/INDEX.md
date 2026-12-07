@@ -43,13 +43,14 @@ bundle 里只有 `HEAD` 一个引用（因为 repo 检出是 detached HEAD），
 | `system/hwservicemanager` | 1 | `4c01beee7c` | `system-hwservicemanager.bundle` | 648 B |
 | `system/netd` | 1 | `89bfd9f33e` | `system-netd.bundle` | 1291 B |
 | `system/vold` | 1 | `7ce43fc441` | `system-vold.bundle` | 1131 B |
-| `device/lenovo/b8000`（树内独立仓库，非 repo 工程） | 全部历史 41 个提交 | `fe7ffa817f` | `device-lenovo-b8000.bundle` | 4180847 B |
+| `device/lenovo/b8000`（树内独立仓库，非 repo 工程） | 全部历史 41 个提交 | `fe7ffa817f` | `device-lenovo-b8000.bundle` | 4178245 B |
 
 `device/lenovo/b8000` 另有：
 
-- `device-lenovo-b8000.worktree.patch`：**未提交**的 4 个文件改动
-  （`SENSOR.md`、`STORAGE.md`、`WIFI.md`、`rootdir/b8000-postboot.sh`）。
-  补丁基于该仓库的 `HEAD`（`fe7ffa8`）；在干净检出上
+- `device-lenovo-b8000.worktree.patch`：**未提交**的改动：3 个文档（`SENSOR.md`、`STORAGE.md`、`WIFI.md`）、
+  `rootdir/b8000-postboot.sh`、`device.mk`，删除 5 个未使用的 blob，
+  新增 `blob.md`（实际使用的 blob 与来源）。
+  补丁（含二进制删除，`--binary`）基于该仓库的 `HEAD`（`fe7ffa8`）；在干净检出上
   `git apply device-lenovo-b8000.worktree.patch` 即可（已验证可干净应用）。
   注意别在**已经改过**的工作区里应用，会重复。
 - `device-lenovo-b8000.worktree.status.txt`：改动文件清单。

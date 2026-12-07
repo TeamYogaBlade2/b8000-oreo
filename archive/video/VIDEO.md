@@ -43,7 +43,7 @@ MediaRecorder / MediaCodec (camera 录像)
 ```
 
 `libMtkOmxVenc.so` 必须用和 Vdec/vcodecdrv 同一 ROM 的版本
-（`$WORK/dump44/system.img`，186020 B，md5 `dd1f1033…`）；
+（`$WORK/44/system.img`，186020 B，md5 `dd1f1033…`）；
 2014 年 `lenovo_b6000-8000_kernel_source/target_bin/system.img` 里的
 54 KB 版本 `DpBlitStream` 等 ABI 对不上。编码器不需要给
 ACodec/OMXNodeInstance 打补丁，720p 约 22 fps、`media.codec` 几乎不占 CPU。
@@ -135,7 +135,8 @@ adb shell 'am start -n com.android.gallery3d/com.android.gallery3d.app.MovieActi
 
 ## 6. 回退
 
-`b8000-work/backup/` 里有：
+备份文件用后缀区分变体（`<原名>.stock` = 原厂/回滚基线，`<原名>.current` = 当时的在用版本），
+都以文件旁边的 md5 为准。`b8000-work/backup/` 里有：
 
 - `libui.stock.so`
 - `libstagefright_omx.stock.so`
@@ -181,7 +182,7 @@ adb shell 'am start -n com.android.gallery3d/com.android.gallery3d.app.MovieActi
 
 ## 1. 4.4 原厂硬解栈
 
-从 `$WORK/dump44/system.img`（4.4.2 eMMC dump）提取：
+从 `$WORK/44/system.img`（4.4.2 eMMC dump）提取：
 
 | 文件 | 大小 | 作用 |
 |---|---:|---|

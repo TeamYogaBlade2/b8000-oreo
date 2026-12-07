@@ -57,5 +57,5 @@ Linux version 3.4.67 ... #28 SMP PREEMPT Fri Nov 6 17:31:47 CST 2026
 而不是构建模式。
 
 保留的教训（仍然有效）：改用 user 模式干净重建本身没问题，
-`backups/boot-usernew-20261106-1831.img` 也是可用镜像；
+`$BLOBS` 里 2026-11-06 的 boot 备份也是可用镜像；
 但**不要再引用「eng 内核 = PVR 坏」这个因果**。

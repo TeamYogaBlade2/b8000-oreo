@@ -137,9 +137,9 @@ cat /proc/boot_mode
 
 - 内核：`3.4.67 #8 SMP PREEMPT Mon Nov 16 03:46:12 CST 2026`
   （录音/耳机 + Qwdt 关闭 + KPOC reset + charger cmdline）
-- `boot-b8000-kpoc.img`：`4,724,736 B`，md5
+- `boot.img`（KPOC 修复构建）：`4,724,736 B`，md5
   `4ed72030ffdfee505b4ad15b4b4573b3`
-- 旧的 `boot-b8000-capture2.img`（无 KPOC 修复）：
+- 旧构建（无 KPOC 修复）：
   md5 `a953070bc813944146c8a6f9c110dd20`
 - 对应 system.img（录音/耳机）：
   md5 `1c9cbda3ade7308c4a8a57619434cc8b`
@@ -155,4 +155,4 @@ cat /proc/boot_mode
   19:47:36`），来自同一棵树，按源码应当包含该修复；
 - **2026-12-06 已实测通过**：关机插充电器会停在充电界面，
   `b8000-work/README.md` 已标 ✅；
-- 本文 §6 的 `boot-b8000-kpoc.img` 是当时的构建，不是当前设备的 boot。
+- 本文 §6 的 `boot.img` 是当时的构建，不是当前设备的 boot。

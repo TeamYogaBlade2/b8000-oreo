@@ -1,4 +1,11 @@
- M SENSOR.md
- M STORAGE.md
- M WIFI.md
- M rootdir/b8000-postboot.sh
+A  .gitignore
+M  GPS.md
+M  SENSOR.md
+M  WIFI.md
+A  blob.md
+M  device.mk
+D  prebuilt/b8000-adbtry.sh
+D  prebuilt/b8000-usb-adb.sh
+D  prebuilt/system_lib/liblog.so.new
+D  prebuilt/system_lib/libmtk_shim.so
+D  prebuilt/system_lib_hw/hwcomposer.mt6589.so

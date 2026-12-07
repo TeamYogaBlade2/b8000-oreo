@@ -1,9 +1,9 @@
 import os, subprocess, re, shutil, sys
 
 # 工作目录：可用 WORK 环境变量指定，默认当前目录。
-# 需要 dump44/system.img（4.4 原厂镜像）和 camera44/camera.default.so。
+# 需要 44/system.img（4.4 原厂镜像）和 camera44/camera.default.so。
 WORK = os.environ.get('WORK', os.getcwd())
-IMG = os.path.join(WORK, 'dump44', 'system.img')
+IMG = os.path.join(WORK, '44', 'system.img')
 OUT = os.path.join(WORK, 'cam44lib')
 os.makedirs(OUT, exist_ok=True)
 SKIP={'libc.so','libm.so','libdl.so','liblog.so','libstdc++.so'}

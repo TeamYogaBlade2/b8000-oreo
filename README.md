@@ -67,10 +67,11 @@ WiFi 最终 `system.img`：md5 `dc6446af92376c28942c239849ef3d3f`。
 | `../device/lenovo/b8000/VIBRATOR.md` | 振动（MT6320 PMIC）维护 + 移植记录（合并版） |
 | `../device/lenovo/b8000/STORAGE.md` | 外置 microSD / USB OTG 挂载说明 |
 | `CAMERA-PORT.md` | 后置 A5142 移植维护手册（**当前状态见 §0**；§7.6/§8.7–§8.9 为 2026-11-25/26 的回滚历史，已被 §9–§15 取代） |
-| `FIRMWARE.md` | **原厂固件索引：4.2.2 工厂包 / 4.4.2 eMMC dump（all1）的偏移、提取记录、md5** |
+| `FIRMWARE.md` | **原厂固件索引：4.2.2 工厂包 / 4.4.2 eMMC dump（$DUMP1）的偏移、提取记录、md5** |
 | `FLASH-RULES.md` | **刷机硬性规则：禁止在 Android 运行时写 p5；大文件传输必须校验 md5** |
 | `PATHS.md` | **路径/设备身份约定**（`$AOSP`/`$WORK` 等变量，文档里不写死绝对路径） |
 | `DEVICE-NOTES.md` | 设备操作规则、无蜂窝配置等 |
+| `../device/lenovo/b8000/blob.md` | **实际使用的 blob 与来源**（4.4.2/4.2.2 原厂、自建、非本机 ROM） |
 | `PORTING-MATRIX.md` | PVR/窗口路径的历史分析（2026-11-06，GPU 已打通，见 `archive/display-gpu/`） |
 | `REFERENCE-ME173X.md` | 同代 MTK 平板参考 |
 

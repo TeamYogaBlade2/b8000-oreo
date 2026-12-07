@@ -102,7 +102,7 @@
    只能在 libui 里惰性包装。
 4. **重启 SF 会把 bootanim 重新拉起且永不退出**。
    救法：`setprop service.bootanim.exit 1`。
-5. **`gpu-off.sh` 会连带删掉 shim HWC**，必须手动放回。
+5. **`b8000-work/scripts/gpu-off.sh` 会连带删掉 shim HWC**，必须手动放回。
 6. **`adb push` 传大文件可能被截断**（曾观察到 adbd 直接断连）；改用
    `split -b 100000` 分片 + 设备端 `cat` 合并 + md5 校验（见 `b8000-work/FLASH-RULES.md` §2）。
 7. **`adb remount` 有时会触发重启**，改用 `mount -o rw,remount /system`。
@@ -664,17 +664,17 @@ cd $KERNEL
 
 ```sh
 python3 b8000-work/scripts/pack-boot.py <kernel_blade10.bin> \
-        out/target/product/b8000/ramdisk.img $WORK/boot-pvrfix.img
+        out/target/product/b8000/ramdisk.img $WORK/boot.img
 # boot.img 4,722,688 B, md5 ff2dea4aefbced5c16cf3094cccc532c
-adb push $WORK/boot-pvrfix.img /data/local/tmp/
-dd if=/data/local$WORK/boot-pvrfix.img of=/dev/block/mmcblk0 \
+adb push $WORK/boot.img /data/local/tmp/
+dd if=/data/local/tmp/boot.img of=/dev/block/mmcblk0 \
    bs=512 seek=68608 count=9224
 sync
 # 回读 md5 = ff2dea4a...（一致）
 ```
 
-刷前备份：`/data/local/tmp/boot-before-pvrfix.img`
-（6,291,456 B，md5 `3ace79330e541cf740fd4a81425d055f`，主机也留了一份）。
+刷前备份（`boot.img`，6,291,456 B，md5
+`3ace79330e541cf740fd4a81425d055f`，主机也留了一份）。
 
 验证：
 

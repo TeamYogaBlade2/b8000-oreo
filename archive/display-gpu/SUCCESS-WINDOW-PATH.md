@@ -74,7 +74,7 @@ b8000.hwc.dumpsrc = 1   → 把当前帧写到 /data/local/tmp/*.bin
 b8000.hwc.force_overlay = 0
 ```
 
-一键安装脚本：`b8000-work/install-pvr-window.sh`，文件在 `b8000-work/blobs/working/`。
+一键安装脚本：`b8000-work/install-pvr-window.sh`，文件在 `$BLOBS/working/`。
 
 ## 四、结论与后续
 

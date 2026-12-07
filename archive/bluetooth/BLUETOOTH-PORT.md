@@ -462,7 +462,7 @@ default 里 `mtkbt` 先于 `wmt_loader`。
 - boot.img：4,724,736 B，md5 `3556153b0ce392258880c016a6e43ba7`
 - `b8000-wmtloader`：md5 `4567b884441fab8970014d7b7adb3c77`
 - `b8000-wifi-up.sh`：md5 `5471733561bced26a659292ff9560d59`
-- boot 备份：`/data/local/tmp/boot-before-coex.img`
+- boot 备份（推成 `boot.img`）：`/data/local/tmp/boot.img`
   （6,291,456 B，md5 `cb52a9cfdc6eb4d9f35512183b795259`）
 - 旧 loader：`/data/local/tmp/b8000-wmtloader.prev`（d37f）/ `.stock-bbad`；
   旧脚本：`/data/local/tmp/b8000-wifi-up.a053`
@@ -470,6 +470,6 @@ default 里 `mtkbt` 先于 `wmt_loader`。
 回滚 boot（TWRP）：
 
 ```sh
-dd if=/data/local/tmp/boot-before-coex.img of=/dev/block/mmcblk0 \
+dd if=/data/local/tmp/boot.img of=/dev/block/mmcblk0 \
    bs=512 seek=68608 conv=notrunc
 ```

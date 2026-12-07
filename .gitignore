@@ -34,3 +34,13 @@ poc/camera44/lens_mod/modules.order
 # duplicate of device/lenovo/b8000/prebuilt/gps
 poc/gps44/libmnlp_mt6628
 poc/gps44/mnld
+
+# 屏幕截图一律不入库（含设备截图/录屏帧），避免泄露隐私
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.gif
+*.bmp
+# 但保留构建/资源需要的图片
+!overlay/**/*.png

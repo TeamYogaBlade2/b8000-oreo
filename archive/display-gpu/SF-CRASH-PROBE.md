@@ -89,6 +89,7 @@ $GCC --sysroot=$SYS -std=gnu99 -march=armv7-a -mfloat-abi=softfp \
 
 ```sh
 # 主机侧
+# 变体命名：surfaceflinger.orig = 从设备拉下来的原文件，.patched = 打过补丁的版本
 adb pull /system/bin/surfaceflinger surfaceflinger.orig
 cp surfaceflinger.orig surfaceflinger.patched
 patchelf --add-needed libcrashpc.so surfaceflinger.patched

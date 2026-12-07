@@ -37,7 +37,7 @@ adb push $WORK/rst/system/vendor/lib/hw/hwcomposer.mt6589.so /system/vendor/lib/
 adb reboot
 ```
 
-注意：`gpu-off.sh` 会把 `hwcomposer.mt6589.so` 移走，而当前基线（11-07 备份）里**有**它，
+注意：`b8000-work/scripts/gpu-off.sh` 会把 `hwcomposer.mt6589.so` 移走，而当前基线（11-07 备份）里**有**它，
 恢复时要补回去（从 `backups/sysgraphics-20261107-132323.tgz` 解出来即可）。
 
 ## 判读

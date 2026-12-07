@@ -15,13 +15,13 @@
 | 版本 | 位置 | 形态 | build | 日期 |
 |---|---|---|---|---|
 | **4.2.2** | `$FACTORY/target_bin/` | 完整工厂包（preloader/lk/boot/recovery/system/scatter…） | `B8000_A422_000_085_140402_CN_WIFI`（JDQ39，SDK 17） | 2014-04-02 |
-| **4.4.2** | `$FIRMWARE/all1`（主机侧 dump） | **eMMC dump 第一部分**，单个 3.75 GiB 文件 | `B8000_A442_001_024_140911_CN_WIFI`（KOT49H，SDK 19） | 2014-09-11 |
+| **4.4.2** | `$DUMP1` | 原厂**全盘 dump 第 1 段**（3.75 GiB，设备 dump，无安装包） | `B8000_A442_001_024_140911_CN_WIFI`（KOT49H，SDK 19） | 2014-09-11 |
 
 > 设备实际原厂系统是 **4.4.2**。`target_bin/` 里的 4.2.2 是更早的工厂包，
 > 两者音频 blob **不是同一份**（4.4.2 的 HAL 为 671,632 B，4.2.2 为 536,936 B）。
 >
 > `device/lenovo/b8000/audio/prebuilt/libaudio.primary.default.so` **不是 4.4.2**：
-> 它与 `stock42-hal.so` 的 `.text/.rodata/.data/.rel.dyn/.plt` 逐字节相同，
+> 它与 4.2.2 原厂 `libaudio.primary.default.so` 的 `.text/.rodata/.data/.rel.dyn/.plt` 逐字节相同，
 > 只是被 `patchelf` 重排了 `.dynsym/.dynstr`（多一个 `PT_LOAD`，所以 650,197 B）。
 > 真正的 4.4.2 HAL 见 §4。
 
@@ -29,27 +29,26 @@
 
 ## 1. 访问 4.4.2 dump
 
-`$FIRMWARE/all1` 是原厂 4.4.2 的 eMMC dump 第一部分，放在主机上任意目录
-（下称 `$FIRMWARE`）。
+4.4.2 没有厂家安装包，手上只有**整盘 dump**（16 GiB，按 4 GiB 分成 4 段）。
+第 1 段（`$DUMP1`）包含 boot、recovery 和 system，放主机上任意目录。
 
-前提：当前用户对该目录**有读权限**。如果放在需要额外授权的共享目录
-（网络盘、虚拟机共享、其他用户的 home 等），先按主机环境解决权限，
-能 `ls $FIRMWARE/all1` 且能 `dd if=$FIRMWARE/all1` 即可：
+前提：当前用户对该文件**有读权限**。需要额外授权的共享目录（网络盘、
+虚拟机共享、其他用户的 home 等）先按主机环境解决权限：
 
 ```sh
-ls -l "$FIRMWARE/all1"
+ls -l "$DUMP1"
 ```
 
 下面所有 `dd` 都要求能读到该文件；写权限不需要。
 
-**只读**：`all1` 是唯一的原厂 4.4.2 证据，任何情况下都不要往里写。
+**只读**：`$DUMP1` 是唯一的原厂 4.4.2 证据，任何情况下都不要往里写。
 
 ---
 
-## 2. `all1` 的结构与偏移
+## 2. 第 1 段的结构与偏移
 
 ```sh
-ls -l $FIRMWARE/all1
+ls -l "$DUMP1"
 # 4026531840 字节 = 0xF0000000 = 3.75 GiB
 ```
 
@@ -74,15 +73,15 @@ B8000-F scatter 关键项（`target_bin/MT6589_Android_scatter_emmc.txt`）：
 > 注意：B8000-H（3G）的 scatter 里 `ANDROID` 在 `0x10F80000`，与 B8000-F 不同，
 > 不要把两份 scatter 混用。
 
-### 2.1 `all1`/scatter 偏移 → eMMC 物理偏移（关键）
+### 2.1 dump/scatter 偏移 → eMMC 物理偏移（关键）
 
-`all1` 与 scatter 用的是**带 6 MiB `EMMC_BOOT` 头**的偏移，eMMC 上的真实物理
-偏移比它小 `0x600000`（6 MiB）。实测：`all1[0x600000]` 的 md5 与
+dump 与 scatter 用的是**带 6 MiB `EMMC_BOOT` 头**的偏移，eMMC 上的真实物理
+偏移比它小 `0x600000`（6 MiB）。实测：`$DUMP1[0x600000]` 的 md5 与
 `eMMC[0x0]` 完全一致（`54ec88302fde7a8d6f065024427f9df8`）。
 
-**写回 eMMC 时必须用物理偏移**（不能用 all1/scatter 的偏移）：
+**写回 eMMC 时必须用物理偏移**（不能用 dump/scatter 的偏移）：
 
-| 分区 | all1/scatter 偏移 | eMMC 物理偏移（写这里） |
+| 分区 | dump/scatter 偏移 | eMMC 物理偏移（写这里） |
 |---|---:|---:|
 | boot | `0x2780000` | **`0x2180000`** |
 | recovery | `0x2D80000` | `0x2780000` |
@@ -94,15 +93,15 @@ p5=`0x4100000`、p6=`0x44100000`、p7=`0x4bf00000`，与 scatter 各减 `0x60000
 
 #### 把 4.4 的 system/boot 写回 eMMC（TWRP，2026-11-30 实测可启动、对焦正常）
 
-镜像放外置 SD（`/external_sd`）：`system44.img`（md5 `3db6aaf...`，1 GiB）、
-`boot44.img`（md5 `5bccd01f...`，6 MiB）。
+镜像放外置 SD（`/external_sd`），沿用官方分区镜像名：`system.img`
+（md5 `3db6aaf...`，1 GiB）、`boot.img`（md5 `5bccd01f...`，6 MiB）。
 
 ```sh
 # boot：eMMC 物理 0x2180000 / 512 = 68608
-dd if=/external_sd/boot44.img of=/dev/block/mmcblk0 \
+dd if=/external_sd/boot.img of=/dev/block/mmcblk0 \
     bs=512 seek=68608 conv=notrunc
 # system：写到 system 分区 p5
-dd if=/external_sd/system44.img of=/dev/block/mmcblk0p5 bs=1M
+dd if=/external_sd/system.img of=/dev/block/mmcblk0p5 bs=1M
 sync
 
 # 校验（必须一致，否则起不来）
@@ -110,7 +109,7 @@ dd if=/dev/block/mmcblk0 bs=512 skip=68608 count=12288 | md5sum  # 5bccd01f...
 dd if=/dev/block/mmcblk0p5 bs=1M | md5sum                       # 3db6aaf...
 ```
 
-> **踩过的坑**：早期从 all1 的 `0x4bf00000` 取 "system" 是**错误的偏移**——
+> **踩过的坑**：早期从 dump 的 `0x4bf00000` 取 "system" 是**错误的偏移**——
 > 那不是 system 分区（system 在 `0x4700000`）。写进 p5 后 4.4 启动不了；
 > boot 也用了错误偏移。按上表用 eMMC 物理偏移 + 校验 md5，4.4 即可正常
 > 启动，**自动对焦正常**（见 `CAMERA-PORT.md` §9）。
@@ -119,50 +118,49 @@ dd if=/dev/block/mmcblk0p5 bs=1M | md5sum                       # 3db6aaf...
 
 ## 3. 已经提取到文件的分区（2026-11-17）
 
-提取前已核对：本机**没有** 4.4.2 的分区文件。`../device/lenovo/b8000/WIFI.md` 第二部分 §3.2 里记录的
-`$WORK/sys71.img`（当时只为取 `/etc/firmware`）已经不存在；`$WORK/stock-system.img`
-与 `stock44-system.img` 都是 4.2.2（见 §6）。
+提取前已核对：本机**没有** 4.4.2 的分区文件。`../device/lenovo/b8000/WIFI.md`
+第二部分 §3.2 里记的“提取出的 4.4.2 `system.img`”（当时只为取
+`/etc/firmware`）已经不存在。
 
 ### 3.1 本次提取结果
 
 | 文件 | 来源偏移 | 长度 | md5 |
 |---|---:|---:|---|
-| `$WORK/dump44/system.img` | `0x4700000` | 1,073,741,824 | `3db6aaf836323985622c696ce99a2ea4` |
-| `$WORK/dump44/boot.img` | `0x2780000` | 6,291,456 | `5bccd01fe54e2aacd430367db27637e1` |
-| `$WORK/dump44/recovery.img` | `0x2D80000` | 6,291,456 | `539f71f88cf7476e5408934389b32f33` |
+| `$WORK/44/system.img` | `0x4700000` | 1,073,741,824 | `3db6aaf836323985622c696ce99a2ea4` |
+| `$WORK/44/boot.img` | `0x2780000` | 6,291,456 | `5bccd01fe54e2aacd430367db27637e1` |
+| `$WORK/44/recovery.img` | `0x2D80000` | 6,291,456 | `539f71f88cf7476e5408934389b32f33` |
 
 校验：
 
 ```sh
-xxd -l 16 $WORK/dump44/boot.img       # 414e 4452 4f49 4421 ("ANDROID!")
-debugfs -R "cat /build.prop" $WORK/dump44/system.img | head
+xxd -l 16 $WORK/44/boot.img           # 414e 4452 4f49 4421 ("ANDROID!")
+debugfs -R "cat /build.prop" $WORK/44/system.img | head
 ```
 
 ### 3.2 提取命令（可复现）
 
 ```sh
-A=$FIRMWARE/all1
-mkdir -p $WORK/dump44
+mkdir -p $WORK/44
 
 # system: 0x4700000 = 71 MiB, 1 GiB
-dd if=$A of=$WORK/dump44/system.img \
+dd if=$DUMP1 of=$WORK/44/system.img \
     bs=1048576 skip=71 count=1024
 
 # boot: 0x2780000 / 512 = 80896, 6 MiB
-dd if=$A of=$WORK/dump44/boot.img \
+dd if=$DUMP1 of=$WORK/44/boot.img \
     bs=512 skip=80896 count=12288
 
 # recovery: 0x2D80000 / 512 = 93184, 6 MiB
-dd if=$A of=$WORK/dump44/recovery.img \
+dd if=$DUMP1 of=$WORK/44/recovery.img \
     bs=512 skip=93184 count=12288
 
-md5sum $WORK/dump44/*.img
+md5sum $WORK/44/*.img
 ```
 
 实测读速约 17 MB/s（1 GiB 用了约 62 s）。
 
 > `$WORK` 下的文件重启可能被清空；需要长期保留时按上面命令重新提取即可。
-> 4.4.2 的音频 blob 已另存一份到 `b8000-work/blobs/dump44/`（`blobs/` 为 gitignore）。
+> 4.4.2 的音频 blob 已另存一份到 `$BLOBS/44/`（本地未跟踪）。
 
 ---
 
@@ -203,7 +201,7 @@ effects:   ... loudness_enhancer (uuid fa415329-2034-4bea-b5dc-5b381c8d1e2c)
 与 4.2.2 相比：**4.4.2 没有 `mtkloudness`**，新增了 AOSP 的 `loudness_enhancer`
 （`libldnhncr.so`）；杜比仍然是 `dsplus` + `libdseffect.so`。
 
-### 4.3 原厂 blob（从 `all1` 提取）
+### 4.3 原厂 blob（从 dump 提取）
 
 | 文件 | 大小 | md5 |
 |---|---:|---|
@@ -219,7 +217,7 @@ effects:   ... loudness_enhancer (uuid fa415329-2034-4bea-b5dc-5b381c8d1e2c)
 | `etc/audio_policy.conf` | 3,421 | `2fdbcb6c64994a1f9f5a614d60564be4` |
 | `dolby/ds1-default.xml` | 5,223 | `b748c7386da870ecbd0af2bb968f7400` |
 
-已复制到：`b8000-work/blobs/dump44/`（gitignore，不入库）。
+已复制到：`$BLOBS/44/`（本地未跟踪，不入库）。
 
 `libaudio.primary.default.so` 里仍有完整的 ACF 符号：
 
@@ -256,7 +254,7 @@ AudioCompensationFilter::Process / SetWorkMode / Start / Stop
 
 ## 5. 4.2.2 vs 4.4.2（音频）
 
-| 项 | 4.2.2（`target_bin`） | 4.4.2（`all1`） |
+| 项 | 4.2.2（`target_bin`） | 4.4.2（dump 第 1 段） |
 |---|---|---|
 | `libaudio.primary.default.so` | 536,936 / `b99755ea86e840f09198a7c5da8955e8` | 671,632 / `8d49dc02cd3db743eeb6294547c65ee3` |
 | `libaudiocompensationfilter.so` | 40,384 / `76a98c3d628f3d7158000de608b04ba4` | 43,636 / `2d0864ea77c25f61ffc1bf1fcf71eac7` |
@@ -282,14 +280,12 @@ AudioCompensationFilter::Process / SetWorkMode / Start / Stop
 
 | 文件 | 说明 | md5 |
 |---|---|---|
-| `$FACTORY/target_bin/system.img` | 4.2.2 **sparse** 原厂 system | `809c33d67a1e6b3855ea5edc002375c9` |
-| `$WORK/stock-system.img` | 上述 sparse 经 `simg2img` 转 raw（1 GiB） | `2b727086b1e4a23764171d99a112a480` |
-| `$WORK/stock44-system.img` | 同上，重复转换 | `2b727086b1e4a23764171d99a112a480` |
-| `$WORK/dump44/system.img` | **4.4.2** eMMC dump 提取（1 GiB） | `3db6aaf836323985622c696ce99a2ea4` |
-| `b8000-artifacts/system-nov4.img` | 我们自己的 **8.1** 构建 | — |
-| `$TOOLS/stock-recovery-backup.img` | 6 MB bootimg（stock recovery 备份） | — |
+| `$FACTORY/target_bin/system.img` | 4.2.2 工厂包里的 **sparse** system（官方名 `system.img`） | `809c33d67a1e6b3855ea5edc002375c9` |
+| `$WORK/42/system.img` | 上一行 `simg2img` 转 raw（1 GiB） | `2b727086b1e4a23764171d99a112a480` |
+| `$WORK/44/system.img` | **4.4.2** dump 第 1 段提取（1 GiB） | `3db6aaf836323985622c696ce99a2ea4` |
+| `$BLOBS/recovery.img` | 原厂 recovery 备份（6 MB bootimg） | — |
 
-> 文件名里的 `stock44` 是历史命名，内容是 **4.2.2**，不要被名字误导。
+> 判断版本只看目录/来源，不要靠“哪个名字更新”猜。
 
 ---
 
@@ -297,19 +293,19 @@ AudioCompensationFilter::Process / SetWorkMode / Start / Stop
 
 ```sh
 # 列表与 md5
-ls -l $FIRMWARE/all1
-md5sum $WORK/dump44/*.img
+ls -l "$DUMP1"
+md5sum $WORK/44/*.img
 
 # boot/recovery 头
-xxd -l 16 $WORK/dump44/boot.img
-xxd -l 16 $WORK/dump44/recovery.img
+xxd -l 16 $WORK/44/boot.img
+xxd -l 16 $WORK/44/recovery.img
 
 # system 版本
-debugfs -R "cat /build.prop" $WORK/dump44/system.img | head -20
+debugfs -R "cat /build.prop" $WORK/44/system.img | head -20
 
 # 从 system.img 里取任意文件（不改镜像）
-debugfs -R "dump -p /lib/libaudio.primary.default.so $WORK/x.so" \
-        $WORK/dump44/system.img
+debugfs -R "dump -p /lib/libaudio.primary.default.so $WORK/libaudio.primary.default.so" \
+        $WORK/44/system.img
 
 # boot.img 解包（ramdisk 为 gzip+cpio；kernel 前 0xa00 是 MTK 头）
 # 见 §3.2 的 boot/recovery 偏移
@@ -319,12 +315,12 @@ debugfs -R "dump -p /lib/libaudio.primary.default.so $WORK/x.so" \
 
 ## 8. 注意事项
 
-1. **不要往 `all1` 写**；它只用于读取。
+1. **不要往 `$DUMP1` 写**；它只用于读取。
 2. **不要用 4.4.2 的 boot/system 覆盖 8.1 的移植**——NVRAM/分区布局虽然同源，
    但 boot 里的 3.4.67 内核与 8.1 的 ramdisk 不配套。
-3. 提取出来的 `$WORK/dump44/*.img` 重启即失效；本文的 md5 与命令就是
+3. 提取出来的 `$WORK/44/*.img` 重启即失效；本文的 md5 与命令就是
    “提取记录”，需要时按 §3.2 重建。
-4. `b8000-work/blobs/` 已被 `.gitignore` 排除；大文件不要入库。
+4. `$BLOBS` 是本地目录、不入库；大文件不要提交。
 5. 做音频对照时，先确认用的是 `8d49dc02…`（4.4.2），不是 `b99755ea…`（4.2.2）；
    `device/lenovo/b8000/audio/prebuilt/` 是后者。
 

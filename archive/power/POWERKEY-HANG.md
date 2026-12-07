@@ -121,7 +121,7 @@ adb shell svc power stayon true    # 充电时保持常亮
 
 - 内核：`3.4.67 #6 SMP PREEMPT Mon Nov 16 03:09:07 CST 2026`
   （含录音/耳机驱动 + 本修复）
-- `boot-b8000-capture2.img`：`4,724,736 B`，md5
+- `boot.img`（抓取用构建）：`4,724,736 B`，md5
   `a953070bc813944146c8a6f9c110dd20`
 - 对应 system.img 仍是录音/耳机那版：
   md5 `1c9cbda3ade7308c4a8a57619434cc8b`

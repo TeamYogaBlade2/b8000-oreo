@@ -40,7 +40,7 @@ tail -c 200 /cache/svc-b8000_gpu_init.log
 adb shell 'ls -Z /system/lib/libgui.so'   # 期望 u:object_r:system_file:s0
 ```
 `/system/bin/surfaceflinger` 必须是 `u:object_r:surfaceflinger_exec:s0`。
-`gpu-off.sh` 里的 `cp surfaceflinger.real surfaceflinger` 会丢 label，必须补 chcon。
+`b8000-work/scripts/gpu-off.sh` 里的 `cp surfaceflinger.real surfaceflinger` 会丢 label，必须补 chcon。
 
 ## 5. `pkill -f` 会杀掉自己（今天又踩了一次）
 
@@ -49,7 +49,7 @@ adb shell 'pkill -f "/system/bin/surfaceflinger"; ... 后续命令 ...'
 ```
 `pkill -f` 匹配的是**整条 `adb shell '…'` 命令行**，于是后面所有命令都没执行
 （gpu-off.sh 没跑，设备停在 PVR 的 EGL 状态、屏幕卡住）。
-恢复办法：单独再跑一次 `gpu-off.sh` + `reboot`。
+恢复办法：单独再跑一次 `b8000-work/scripts/gpu-off.sh` + `reboot`。
 
 不要用 `pkill -f`；用 `kill <pid>`，或 `stop surfaceflinger`。
 

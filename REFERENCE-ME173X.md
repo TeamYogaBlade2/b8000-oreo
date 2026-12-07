@@ -264,7 +264,7 @@ Ours (`$KERNEL/mediatek/platform/mt6589/kernel/drivers/gpu/pvr/include4/pvrversi
 **They are different DDK generations (1.9 vs 1.12)** on the same GPU
 (SGX544MP) and same kernel base layout. The ME173X tree compensates by shipping a
 prebuilt `pvrsrvkm.ko` built from *its* kernel, and its userspace blobs
-(`$WORK/me173x_extract/vendor_lib/libsrv_um.so`, etc.) are from the same
+(`$WORK/me173x/vendor_lib/libsrv_um.so`, etc.) are from the same
 1.9 generation. This means:
 
 * Their kernel cannot be used to satisfy our userspace blobs (build numbers and

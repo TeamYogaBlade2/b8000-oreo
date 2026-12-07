@@ -25,7 +25,7 @@
 > **2026-11-17 更正**：当时放进 `audio/prebuilt/` 的
 > `libaudio.primary.default.so`（650,197 B，md5 `6a805e25…`）其实是
 > **4.2.2** 的 stock HAL 经 `patchelf` 重排 `.dynsym/.dynstr`，不是 4.4.2。
-> 真正的 4.4.2 HAL 在 eMMC dump `all1` 里：671,632 B，md5
+> 真正的 4.4.2 HAL 在 eMMC dump `$DUMP1` 里：671,632 B，md5
 > `8d49dc02cd3db743eeb6294547c65ee3`。固件位置、提取命令与全部 md5 见
 > `FIRMWARE.md`。
 
@@ -206,7 +206,7 @@ cd $FACTORY/twrp
 RAMDISK_NAME=ROOTFS ./make-mtk-image.sh \
   <上面的 zImage> \
   $AOSP/out/target/product/b8000/ramdisk.img \
-  out/boot-b8000-alsaN.img
+  out/boot.img
 ```
 
 刷 boot：`dd if=boot.img of=/dev/block/mmcblk0 bs=512 seek=68608`
@@ -586,7 +586,7 @@ peak=7613  rms=171.8   ← 有真实环境声
 ### 11.3 镜像
 
 ```
-boot-b8000-capfix.img  4,724,736 B  md5 c857a9fa44885c2fe240b7d0a35a8aba
+boot.img  4,724,736 B  md5 c857a9fa44885c2fe240b7d0a35a8aba
   内核 3.4.67 #15 Tue Nov 17 00:13:25 CST 2026
 system.img            1,073,741,824 B  md5 1c9cbda3ade7308c4a8a57619434cc8b
 ```
@@ -601,7 +601,7 @@ system.img            1,073,741,824 B  md5 1c9cbda3ade7308c4a8a57619434cc8b
 
 ### 12.2 根因：`AFE_I2S_CON1` 少了 I2S 格式位
 
-原厂 4.4.2 HAL（`blobs/dump44/libaudio.primary.default.so`，671,632 B，
+原厂 4.4.2 HAL（`$BLOBS/44/libaudio.primary.default.so`，671,632 B，
 md5 `8d49dc02cd3db743eeb6294547c65ee3`）的
 `AudioMTKStreamOut::SetI2SOutDACAttribute()` →
 `AudioDigitalControl::SetI2SDacOut()`（blob 0x55610）：
@@ -646,7 +646,7 @@ b8k: I2S_CON1=0x909 DAC_CON1=0x9 ZCD_CON2=0x707 ZCD_CON5=0x707
 
 - 耳机 0.9 FS：干净；0.5 FS：干净
 - 扬声器 0.9 FS：干净；0.5 FS：干净
-- 镜像：`boot-b8000-i2s.img` 4,724,736 B，
+- 镜像：`boot.img`（I2S 构建）4,724,736 B，
   md5 `64c085194dcbad4a22c117f61732035e`，
   内核 `3.4.67 #23 Tue Nov 17 03:41:36 CST 2026`
 

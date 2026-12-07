@@ -6,7 +6,7 @@
 
 ## 文件
 
-从原厂 4.4 `system.img`（`$WORK/dump44/system.img`）抽出：
+从原厂 4.4 `system.img`（`$WORK/44/system.img`）抽出：
 
 ```
 gps.default.so          /system/lib/hw/gps.default.so

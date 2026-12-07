@@ -35,6 +35,10 @@
   cmdline 固定 `androidboot.selinux=permissive`，两种标签都能跑。
   真正要确认的是 `/system/bin`、`/system/lib` **0 条**（手放文件丢标签会在这里暴露）。
 - 截图必须 `screencap -p` 落盘，再 `adb pull`。
+- **截图/录屏帧一律不入 git**（含设备截图、相册缩略图、调试用图）：只放本地，
+  `b8000-work/.gitignore` 与 `device/lenovo/b8000/.gitignore` 已忽略
+  `*.png`/`*.jpg`/`*.jpeg`/`*.webp`/`*.gif`/`*.bmp`（`overlay/**` 除外）。
+  需要说明画面时用文字/命令，不要提交图片。
 - 主机侧 dexpreopt（2026-12-07 已打通）：Linux >= 6.x 不采纳低于 `mmap_base`
   的 mmap 提示地址，`art/runtime/mem_map.cc` 在主机侧（`#ifndef __ANDROID__`）
   对 image loader 强制 `MAP_FIXED`；构建时 `export ANDROID_DATA=<可写目录>`。
@@ -81,6 +85,14 @@ f6deda9739c78d315ed6644e7d43be87  /system/vendor/lib/hw/camera.default.so
 `makeComponentInstance` 返回 0；VLC 播 720p H.264 走 MTK 硬解，
 `mediacodec` 进程 CPU 仅 ~6%，`FBD` 持续出帧。
 
+**2026-12-08 清掉未使用 blob 后的全量镜像**（已 `dd` 到 p5，整盘回读一致，
+实机验证通过）：`fea408185e54bc92289539cc22493ba2`。与上一版逐文件比对
+只有两处不同：`build.prop`（构建号）和删除的 `/system/lib/libmtk_shim.so`。
+实机确认 `/system/lib/libmtk_shim.so`、`/system/lib/liblog.so.new` 已不存在，
+`hwcomposer.mt6589.so` 是自建的 29,060 B 版本；设备 `/system` 与镜像
+**1796 个文件 md5 全一致**；开机 50 s、无崩溃/ANR、telephony 包为空、
+硬解 2 组件、相机 1 个设备、WiFi 已连接、`/dev/gps` 正常。
+
 **2026-12-07 文档/脚本清理后的全量镜像**（已 `dd` 到 p5，整盘回读一致）：
 `0e6d6dd69729fb8d72a824b5e1907760`。逐文件比对上一个已刷入镜像
 （`6bccfc1a`），1797 个普通文件里只有两处不同：`vendor/bin/b8000-postboot.sh`
@@ -99,6 +111,12 @@ mediacodec 服务 running；蓝牙 `persist.bluetooth.bdaddr` 与 `/data/BT_Addr
 关键架构（§13.3）：MTK AVC + Surface 走 ByteBuffer + `SoftwareRenderer`
 解耦，组件 buffer 只读（DPB 安全）。VLC 等应用靠
 `ACodec::queryCapabilities()` 补的 `COLOR_FormatSurface` + profile 才走硬解。
+
+预置二进制的来源见 `device/lenovo/b8000/blob.md`（2026-12-08，只记实际使用的）：
+65 个进镜像的 blob 里 48 个与 4.4.2/4.2.2 原厂 system.img 字节一致、4 个是
+原厂 + `patchelf`、2 个是我们自己编译的相机桥；**11 个 GPU 库来自
+`$BLOBS/gpu`（非本机原厂，PowerVR DDK 1.12 build 2824438）**。
+替换/新增 blob 时按该文档的约定登记来源。
 
 MTK OMX 硬解/硬编 blob 已进源码：`device/lenovo/b8000/prebuilt/omx44/`
 （libstagefrighthw、libMtkOmxCore、libMtkOmxVdec、libvcodecdrv、libvcodec_oal、
@@ -181,7 +199,7 @@ proxy 必须拒绝 `store_meta_data_in_buffers(true)`（否则编码器创建失
 YV12，proxy 要交换 U/V 平面；录像对焦要补 `continuous-video`——4.4 HAL 的
 `focus-mode-values` 没列它，但内部支持（mode 3/runAFC），proxy 在
 `get_parameters()` 里追加进列表并原样透传，`continuous-picture` 仍改写成
-`auto` 供照片点击对焦。硬编码器：用 `$WORK/dump44/system.img`
+`auto` 供照片点击对焦。硬编码器：用 `$WORK/44/system.img`
 （2020 版，和 Vdec/vcodecdrv 同 ROM）里的 `libMtkOmxVenc.so` +
 `libstagefright_memutil.so`（已备份到 `b8000-work/backups/omx44/`），`mtk_omx_core.cfg` 加
 `OMX.MTK.VIDEO.ENCODER.AVC`，`media_codecs.xml` 把 MTK AVC 放在 google
@@ -211,7 +229,7 @@ HAL 堆（libcamalgo 的 drvb 校验路径）；私有 `liblog.so` 覆盖曾导�
 `FM50AF_Open` 的开机 **4 条**命令 `94 46 / 9c 6e / a4 84 / 8c 63`（漏 `a4 84`
 时 i2c 全 ACK、寄存器回显，但镜片不动）。`kd_lens_dev` 的 i2c 地址必须写 8 位
 `0x18`，probe 内部 `>>1` 成 7 位 `0x0c`，不要直接写 `0x0c`。
-工作 boot：`b8000-work/backups/boot-6M-20261202-af-a484.img`
+工作 boot：`$BLOBS` 里的 boot 备份（6 MiB，md5 `19efd867…`）
 （md5 `19efd86791a822116d9883bd28fe945e`），内核 commit `24707ea2ec8`。
 详见 `CAMERA-PORT.md` §13-15。
 

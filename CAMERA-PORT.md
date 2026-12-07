@@ -26,7 +26,7 @@
 | 节点权限 | ✅ `b8000-camera.rc` 设成 `system:camera 0660` |
 | 8.1 camera provider 2.4 + HAL1 桥 | ✅ 已部署并运行 |
 | 应用预览 | ✅ Camera App 取景正常 |
-| 应用拍照 | ✅ 2560×1920 JPEG（2026-12-04 实拍 `IMG_20261204_102556.jpg`，1006670 B） |
+| 应用拍照 | ✅ 2560×1920 JPEG（2026-12-04 设备实拍，1006670 B） |
 | 触控对焦 | ✅ 2026-12-02 修好内核 FM50AF（详见 §15） |
 | 录像 | ✅ 720p（1280×720）H.264 + AAC，**MTK 硬编码器**（2026-12-04；实测约 22 fps，见 §0.1） |
 | Camera2 API | ⚠️ HAL1 legacy：CameraX 预览 + ImageAnalysis（扫码）已通；见 §0.2 |
@@ -189,7 +189,7 @@
 
 **硬件编码器（2026-12-04，已打通）：**
 
-- 4.4 原厂 ROM（`$WORK/dump44/system.img`，2020 版，和当前设备
+- 4.4 原厂 ROM（`$WORK/44/system.img`，2020 版，和当前设备
   的 Vdec/vcodecdrv blob 同一 ROM）里有 `libMtkOmxVenc.so`（186020 B，
   md5 `dd1f1033…`）和它需要的 `libstagefright_memutil.so`；两个文件已
   备份到 `b8000-work/backups/omx44/`。解码器移植
@@ -316,8 +316,8 @@ sensor 方向转正；`LegacyCameraDevice_nativeSetSurfaceOrientation()` 又把
 回滚点（都在 `/data/local/tmp/`）：
 
 ```
-libui_old.so                  8299fc483a4349d456ac06ec76b9ac7b
-libandroid_runtime_old.so     f315aff15289e5d8b8fab70b41ceba19
+libui.so.old                  8299fc483a4349d456ac06ec76b9ac7b
+libandroid_runtime.so.old     f315aff15289e5d8b8fab70b41ceba19
 camera.default.so.old         f6deda9739c78d315ed6644e7d43be87
 ```
 
@@ -410,7 +410,7 @@ camera 驱动直接调用，说明它是由 HAL 通过 ISP ioctl 打开的。
 
 ## 2. 原厂 4.4.2 camera HAL
 
-从 `all1` 的 system 分区（0x4700000，1 GiB，
+从 `$DUMP1` 的 system 分区（0x4700000，1 GiB，
 md5 `3db6aaf836323985622c696ce99a2ea4`）提取：
 
 ```
@@ -922,7 +922,8 @@ ProjectConfig.mk`）注册了 `a5142 + ov9760 + ov9726` 三颗 sensor。
   只有 `gralloc_mtk_private_getPrivateModule` / `gralloc_extra_setup`；
   4.4 的 `gralloc.default.so` 反而导出
   `gralloc_getMVAP(extra_device_t*, handle, void**)`。
-- 设备上有 `libmtk_shim.so`（AOSP 侧给 8.1 gralloc 补 MTK 扩展的 shim），
+- 设备上当时放过一个 `libmtk_shim.so`（给 8.1 gralloc 补 MTK 扩展的实验 shim；
+  2026-12-08 已确认无人引用并删除，符号现在由 `liblog`/`libcutils` 提供），
   以及一个现成的探针 `device/lenovo/b8000/media/extratest.cpp`
   （`dlopen("libMtkOmxVdec.so")` 拿 `GraphicBufferExtra::getInstance`+
   `getIonFd`，对 YV12 buffer 探测）。
@@ -1142,7 +1143,7 @@ found 0x36 (A5142 sensor)
 
 ### 10.4 事实三：原厂 4.4 内核的写格式和源码树**不一样**
 
-把 `$WORK/dump44/boot44.img` 的 XZ 内核解出来（`0x4534` 起），
+把 `$WORK/44/boot.img` 的 XZ 内核解出来（`0x4534` 起），
 反汇编 `FM50AF` 的写函数（`0xc0463c64`）：
 
 ```asm
@@ -1203,7 +1204,7 @@ bl   i2c_master_send
 
 #### 10.8.1 刷机与验证
 
-用 `/external_sd/system44.img`（md5 `3db6aaf836323985622c696ce99a2ea4`）+ `boot44.img`
+用 `/external_sd/system.img`（md5 `3db6aaf836323985622c696ce99a2ea4`）+ `boot.img`
 （md5 `5bccd01fe54e2aacd430367db27637e1`）写回，只写 boot（`mmcblk0` @ `0x2180000`，
 `bs=512 seek=68608`）和 system（`mmcblk0p5`），写后回读 md5 一致。
 
@@ -1229,9 +1230,9 @@ bl   i2c_master_send
 （重启后复测一次，数值一致：`VGP1=0`、`VGP2=1@1800`、`VGP3=1@2800`、`VCAMA=1@2800`，
 同场景预览中心边缘能量 4.93，AF 正常。）
 
-#### 10.8.3 原厂 4.4 的 `kdCISModulePowerOn`（反汇编，`kernel44.raw`）
+#### 10.8.3 原厂 4.4 的 `kdCISModulePowerOn`（反汇编，`$WORK/44/kernel`）
 
-`$WORK/dump44/boot44.img` 从 `0x4534` 起是 XZ 压缩的内核，解出来 10 MB，
+`$WORK/44/boot.img` 从 `0x4534` 起是 XZ 压缩的内核，解出来 10 MB，
 装载基址 `0xc0008000`。`kdCISModulePowerOn` 在 `0xc04568xx`，其中 hwPowerOn 的调用：
 
 ```
@@ -1291,7 +1292,7 @@ bl   i2c_master_send
 #### 10.8.5 在 4.4 上做“哪种格式能让镜片动”的对照：做不到
 
 - 4.4 内核 `vermagic` 与 8.1 完全一致（`3.4.67 SMP preempt mod_unload ARMv7`，
-  见 `kernel44.raw` @ `0x6b9d78`），`CONFIG_MODULES=y`、`MODULE_UNLOAD=y`、
+  见 `$WORK/44/kernel` @ `0x6b9d78`），`CONFIG_MODULES=y`、`MODULE_UNLOAD=y`、
   无模块签名、`/proc/sys/kernel/modules_disabled=0`。
 - iovyroot 拿到的 shell：`uid=0`、`CapEff=ffffffffffffffff`，但 `init_module`
   仍返回 `EPERM`（SELinux 是 Permissive，`u:r:shell:s0`），**`b8000_lens.ko` 加载不进去**。
@@ -1668,12 +1669,12 @@ doSnap():
 ## 14. 4.4 内核 FM50AF 的静态对照（修正 §10.8.4 / §10.8.6）
 
 用两份 4.4 内核做对照：
-`$WORK/stock_vmlinux.elf`（3.4.5，带符号）和
-`$WORK/kernel44.raw`（3.4.67，装载基址 0xc0008000，出货 4.4 boot）。
+`$WORK/44/vmlinux`（3.4.5，带符号）和
+`$WORK/44/kernel`（3.4.67，装载基址 0xc0008000，出货 4.4 boot）。
 
 ### 14.1 i2c 地址：board info 必须写 0x18，不能写 0x0c
 
-4.4 `FM50AF_i2c_probe`（stock_vmlinux.elf @0xc03a0590）：
+4.4 `FM50AF_i2c_probe`（`$WORK/44/vmlinux` @0xc03a0590）：
 
 ```
 c03a05ac: ldrh r3, [r6, #2]    ; client->addr = 0x18
@@ -1714,7 +1715,7 @@ g_pstFM50AF_I2Cclient->addr = g_pstFM50AF_I2Cclient->addr >> 1;
 
 ### 14.3 `moveFM50AF` 的其余逻辑与 8.1 源码一致
 
-4.4 `FM50AF_Ioctl` 的 MOVETO 分支（kernel44.raw @0xc0463fa8）：
+4.4 `FM50AF_Ioctl` 的 MOVETO 分支（`$WORK/44/kernel` @0xc0463fa8）：
 
 ```
 if (pos > MACRO || pos < INF) return -EINVAL;
@@ -1768,7 +1769,7 @@ ce39d78fb69 camera: allow re-opening /dev/FM50AF so AF survives a second camera 
 
 ### 15.3 工作 boot
 
-- `b8000-work/backups/boot-6M-20261202-af-a484.img`
+- `$BLOBS` 里的 boot 备份（6 MiB，md5 `19efd86791a822116d9883bd28fe945e`）
 - md5 `19efd86791a822116d9883bd28fe945e`
 
 ### 15.4 桥/App 侧
@@ -1781,7 +1782,7 @@ ce39d78fb69 camera: allow re-opening /dev/FM50AF so AF survives a second camera 
 
 ### 15.5 复现/验证步骤
 
-1. 刷 `boot-6M-20261202-af-a484.img`（mmcblk0 @0x2180000，
+1. 刷这份 boot 备份（`boot.img`，mmcblk0 @0x2180000，
    `bs=512 seek=68608 count=12288`）；
 2. 打开相机，点取景框；
 3. `dmesg | grep FM50AF` 应看到 `wr 120/135/150/.../788/...`；

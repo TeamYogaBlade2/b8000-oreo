@@ -14,11 +14,11 @@ import subprocess, sys
 from collections import defaultdict
 
 LIBS = {
-    "libIMGegl.so": "blobs/a820/libIMGegl.so",
-    "libGLESv2_mtk.so": "blobs/a820/egl/libGLESv2_mtk.so",
-    "libpvrANDROID_WSEGL.so": "blobs/a820/libpvrANDROID_WSEGL.so",
-    "libEGL_mtk.so": "blobs/a820/egl/libEGL_mtk.so",
-    "libsrv_um.so": "blobs/a820/libsrv_um.so",
+    "libIMGegl.so": "$BLOBS/gpu/libIMGegl.so",
+    "libGLESv2_mtk.so": "$BLOBS/gpu/egl/libGLESv2_mtk.so",
+    "libpvrANDROID_WSEGL.so": "$BLOBS/gpu/libpvrANDROID_WSEGL.so",
+    "libEGL_mtk.so": "$BLOBS/gpu/egl/libEGL_mtk.so",
+    "libsrv_um.so": "$BLOBS/gpu/libsrv_um.so",
     "libEGL.so": "blobs/libegl_aosp/libEGL.so",
     "libsurfaceflinger.so": "blobs/aosp/libsurfaceflinger.so",
     "libhwui.so": "blobs/aosp/libhwui.so",

@@ -77,7 +77,7 @@
 
 ## 当前设备状态（实验间隙）
 
-- PVR 模式，`libEGL-dtor.so`（e0f860b0…）在设备上；
+- PVR 模式，实验用的 `libEGL.so` 变体（md5 `e0f860b0…`）在设备上；
 - 之前推送的 `libEGL-fp/depth` 版本已被覆盖；
 - 原版 libEGL 备份：`backups/libEGL-orig-20261107.so`（23f4def2…）。
 
@@ -121,7 +121,7 @@ PVR 的 WSEGL 拿到的 buffer handle 里 MVA 无效 → 渲染/合成时坏数�
 
 ## 2026-11-07 17:02 关键 A/B：**getMVA 是无关的**（实测否定）
 
-之前所有 PVR 测试都是 `gpu-on.sh` 装的 **MTK 原厂 HWC（257,553 字节, 8a9b7ec0）**，
+之前所有 PVR 测试都是 `b8000-work/scripts/gpu-on.sh` 装的 **MTK 原厂 HWC（257,553 字节, 8a9b7ec0）**，
 `getMVA` 就在它里面。你们的架构用的是 **24,848 字节自写 shim（0d7bed02）**，不含 getMVA。
 
 A/B 条件：PVR EGL + MTK gralloc + **自写 shim HWC**

@@ -33,9 +33,9 @@ rc=0
 ## 1. 从原厂镜像提取依赖闭包
 
 ```sh
-A=$FIRMWARE/all1
-mkdir -p $WORK/dump44
-dd if=$A of=$WORK/dump44/system.img bs=1048576 skip=71 count=1024
+A=$DUMP1
+mkdir -p $WORK/44
+dd if=$A of=$WORK/44/system.img bs=1048576 skip=71 count=1024
 # md5 3db6aaf836323985622c696ce99a2ea4
 python3 closure.py
 ```
