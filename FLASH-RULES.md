@@ -115,6 +115,6 @@ sync
 
 ## 5. 相关文档
 
-- `FLASH-GUIDE.md`（仓库根目录）：TWRP 刷机总流程
+- `FLASH-NOTES.md`：MTK 头名字（boot=ROOTFS / recovery=RECOVERY）、fastboot 限制、恢复原厂 boot
 - `../device/lenovo/b8000/WIFI.md`（合并版，第二部分）：WiFi 镜像刷写记录（历史命令已标注 TWRP）
 - `archive/audio/AUDIO-PORT.md`：音频镜像刷写与注意事项

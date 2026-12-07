@@ -331,4 +331,4 @@ debugfs -R "dump -p /lib/libaudio.primary.default.so $WORK/libaudio.primary.defa
 - `../device/lenovo/b8000/WIFI.md` 第二部分 §3 — 第一次使用该 dump 取 WiFi 固件（`0x4700000` 定位过程）
 - `archive/audio/AUDIO-PORT.md` — 音频移植（注意其中沿用“原厂 4.4”的旧称，实际 blob 为 4.2.2）
 - `FLASH-RULES.md` — 刷机硬性规则（p5 只能在 TWRP 写）
-- `../FLASH-GUIDE.md` — 刷机速查
+- `FLASH-NOTES.md` — MTK 头名字、fastboot 限制、恢复原厂 boot

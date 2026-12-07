@@ -216,7 +216,7 @@ RAMDISK_NAME=ROOTFS ./make-mtk-image.sh \
 
 ```sh
 cd $AOSP
-source env.sh && source build/envsetup.sh && lunch aosp_b8000-userdebug
+source build/envsetup.sh && lunch aosp_b8000-userdebug
 m systemimage -j8 WITH_DEXPREOPT=false
 ```
 

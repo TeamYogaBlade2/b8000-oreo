@@ -32,7 +32,7 @@ git apply --check b8000-work/patches/0001-libgui-dequeue-probe.patch \
 
 ```sh
 cd $AOSP
-source env.sh 2>/dev/null
+source build/envsetup.sh 2>/dev/null
 m libgui            # 只重编 libgui，几十秒
 ls -l out/target/product/b8000/system/lib/libgui.so
 ```

@@ -12,10 +12,11 @@
 ## 流程
 
 - 源码优先：改代码 → 编译 → 上机验证，不要只给方案就当成完成。
-- **禁止 push**。本地 commit 必须先得到用户明确确认。
-- **禁止在 Android 运行时写 /system**。system 改动一律走 TWRP：
+- **禁止 push**。本地 commit 必须先得到用户明确确认（见下面「Git 规则」）。
+- **禁止在 Android 运行时写 `/system`（p5）或 `mmcblk0` 的 boot/recovery**。
+  system 改动一律走 TWRP：
   `adb reboot recovery` → `mount /system` → 分块 push 到 `/data/local/tmp` →
-  busybox cat 合并 → cp → `sync; umount; reboot`。
+  busybox cat 合并 → cp → `sync; umount; reboot`。详见下面「刷机铁律」。
 - **TWRP 往 `/system` 放文件后必须补 SELinux 标签**。TWRP 的 `cp` 会重建
   inode，文件标签退化成 `u:object_r:system_file:s0`；init 随后报
   `service <name> does not have a SELinux domain defined` 并拒绝启动该服务。
@@ -50,6 +51,30 @@
   `device/lenovo/b8000/*.md` 记录现状、md5、回滚点）。只改设备不改源码，
   下次全量编译/刷机就会丢；2026-12-06 相机整条链（provider/proxy/host/
   硬编码器）就是差点只存在于设备上。
+
+## Git 规则
+
+- 只允许本地 `commit`；**禁止 `git push` / `repo upload` / 任何远端写操作**。
+- 本地 commit 必须先得到用户明确确认；需要备份时用本地 branch/tag，
+  或导出 `bundles/` 里的 git bundle。
+- 仓库里不放二进制/隐私内容：截图（`*.png`/`*.jpg` 等）、分区 dump、
+  备份镜像一律留本地（见「截图」与 `.gitignore`）。
+- 文档里提到的文件名只能来自厂家官方或仓库内的文件（见 `PATHS.md`）。
+
+## 刷机铁律
+
+1. **禁止在 Android 运行时写 `/dev/block/mmcblk0p5`（system）或 `mmcblk0`
+   （boot/recovery）**。运行时 p5 正被挂载为 `/system`，在线覆盖会让动态
+   链接器、`adbd`、`system_server` 一起崩；写一半掉电/重启就只能进 TWRP 救。
+2. **只能进 TWRP 刷**：`adb reboot recovery`；或关机后按住 Vol+（Vol- 也行）
+   再按电源键。
+3. **每次写完都要回读 md5 校验**；传输阶段也要校验（断流会留下半截文件，
+   `adb push` 报成功 ≠ 内容完整）。
+4. **刷完清理设备上的临时脚本**，尤其 `/data/local/tmp/rootcmd.sh`：
+   `b8000_rootcmd` 每次开机都会执行它一次，别把 `dd` + `reboot` 留在里面。
+5. 分区位置：system 是 `/dev/block/mmcblk0p5`；boot/recovery 是 `mmcblk0` 的
+   裸偏移（`0x2180000`/`0x2780000`，512 字节扇区），完整表见 README。
+   传输与分块校验的细节见 `FLASH-RULES.md`。
 
 ## Moonlight
 

@@ -1,227 +1,329 @@
-# B8000 Android 8.1 移植 —— 工作区索引
+# Lenovo YOGA Tablet 10（B8000-F）AOSP 8.1 移植
 
-> 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [PATHS.md](PATHS.md)。
+> 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [PATHS.md](PATHS.md)；
+> 文档里出现的文件名只有两个来源：厂家官方名，或 git 仓库内的文件。
 
-设备：Lenovo YOGA Tablet 10 B8000-F（MT8389/MT6589，blade10 主板）
-基线：AOSP 8.1.0_r81 + Android Go
+把 **Lenovo YOGA Tablet 10 B8000-F**（MT6589 平台，MT8125T/MT8389 同系列，
+1280×800，1 GB RAM）从原厂 Android 4.2.2/4.4.2 升级到 **AOSP 8.1.0_r81
+（Android Go）** 的移植工程与文档库。
 
-## 当前状态（2026-12-03 实机核对）
+不是刷个 GSI：这台机器的内核是 3.4.67、vendor 全是 4.4 时代的 MTK blob，
+所以 8.1 的显示、视频、相机、音频、WiFi/BT、GPS 都要按 4.4 的 ABI 重新接。
 
-| 子系统 | 状态 |
+- 设备代号：`b8000`，产品：`aosp_b8000-userdebug`
+- 内核：3.4.67（`$KERNEL`，Lenovo 开源内核树）
+- 显示：1280×800 @160dpi，PowerVR SGX544MP
+- 当前镜像：`system.img` md5 `fea408185e54bc92289539cc22493ba2`（2026-12-08）
+
+## 硬件支持状态
+
+| 子系统 | 状态 | 说明 |
+|---|---|---|
+| 开机 / 显示 / 触摸 | ✅ | SurfaceFlinger 跑在 PowerVR 上，HWC 为自建 `hwc/hwc.cpp` |
+| GPU（PowerVR SGX544MP） | ✅ | 4.4 `libEGL/libGLESv2/libsrv` + gralloc/HWC 桥；逐行 `glTexSubImage2D` 绕过 stride bug |
+| 视频硬解（H.264） | ✅ | MTK 4.4 OMX（`OMX.MTK.VIDEO.DECODER.AVC`），1080p 渲染约 43 fps；VLC/Gallery/Moonlight 可用 |
+| 视频硬编（H.264） | ✅ | MTK 4.4 `OMX.MTK.VIDEO.ENCODER.AVC`，相机录像 720p 约 22 fps |
+| 相机（后置 A5142） | ✅ | 8.1 provider 2.4 + HAL1 桥 + 4.4 HAL 独立进程：预览、2560×1920 拍照、触控对焦、720p 录像；Camera2 legacy（CameraX 预览/扫码）可用 |
+| 音频 | ✅ | 内核 ALSA + tiny HAL；播放/录音/耳机/蓝牙 A2DP |
+| WiFi（MT6628） | ✅ | 4.4 固件 + 8.1 wificond/HAL；MAC 每设备唯一（由 eMMC CID 派生） |
+| 蓝牙 | ✅ | AOSP 8.1 栈 + `libbt-vendor`；与 WiFi 共存 |
+| GPS（MT6628） | ✅ | 4.4 `gps.default.so` + `mnld`/`libmnlp` 走 8.1 GNSS passthrough；**AGPS 未做** |
+| 传感器 | ✅ | BMA056 加速度/磁力 + AL3320B 光感；自动旋转、自动亮度 |
+| 振动 | ✅ | HIDL `android.hardware.vibrator@1.0` → 4.4 HAL → PMIC |
+| 存储 | ✅ | 内置存储、外置 microSD（含 superfloppy）、USB OTG HID 与 FAT32/GPT U 盘 |
+| 电源 | ✅ | 关机充电（KPOC）、zram swap、内核 LMK |
+| 蜂窝 / 电话 | ✅ 移除 | 无 modem：源码级剔除 telephony 包，`ro.radio.noril=1` |
+| FM | — | 放弃（内核有驱动但没有 8.1 FM HAL/App） |
+| exFAT | ❌ | 内核无驱动，U 盘请用 FAT32 |
+
+各子系统的**实现细节、坑与回滚点**都在文档里，见文末「文档索引」。
+
+## 仓库结构
+
+| 位置 | 内容 |
 |---|---|
-| 开机 / 显示 / 触摸 | ✅ |
-| PowerVR SGX544MP（4.4 blob） | ✅ |
-| WiFi（MT6628） | ✅ 固件/连接/DNS/校验/信号格全通；MAC 已固定且每设备唯一（首次开机用 eMMC CID 派生 10 字节 NVRAM，见 `../device/lenovo/b8000/WIFI.md` 第二部分 §十三） |
-| WiFi EINT 风暴 / 卡死 | ✅ 检测到假中断后自动降级 polling |
-| 蜂窝 / 电话（无 modem） | ✅ 源码级移除 `TeleService`/`MmsService`/`Telecom`，`ro.radio.noril=1`，声明无语音/短信；开机 `TelecomService` ANR 消失（见 `DEVICE-NOTES.md` §8） |
-| 图片渲染（Coil/hardware bitmap） | ✅ 已恢复 hardware bitmap；PVR `glTexSubImage2D` 逐行上传绕过 stride bug |
-| 内存（1 GB / 无 swap） | ✅ 512 MB zram swap，防 kswapd 卡死 |
-| APKPure 导致 system_server abort | ✅ 软件位图取 GraphicBuffer 不再 fatal |
-| 低内存回收（LMK） | ✅ 改用内核 LMK，minfree/adj 生效 |
-| 竖屏 app 旋转 / 自动旋转 | ✅ 按 BMA056 横竖屏切换，强制切换 + 物理旋转均已验证 |
-| 光感（AL3320B） / 自动亮度 | ✅ 内核驱动已补齐（i2c 3-0x1c）；raw 随光照 0（遮挡）→ ~1000（强光）；overlay 已开自动亮度，`screen_brightness_mode=1` 后亮度随光照变化；暗光下限抬到 10 防闪（见 `../device/lenovo/b8000/SENSOR.md` 第二部分 §7-8） |
-| 意外重启 / 关机 | ✅ 内核 PVR ION panic 已修；WSEGL get trampoline 已禁用；电源键 3 分钟强制重启（Qwdt）已定位并在内核配置中关闭 |
-| 极端压测下 Watchdog | ⚠ 内存/IO thrash，正常使用未复现 |
-| 外置 microSD | ✅ vold 挂载 + 读写（含 superfloppy 卡） |
-| USB OTG | ✅ HID（键盘/鼠标）和 **FAT32 U 盘（GPT）** 可用（2026-12-06）；内核已开 `CONFIG_PARTITION_ADVANCED`/`CONFIG_EFI_PARTITION`，fstab `usbdisk` 用 `mt_usb` DEVPATH。**exFAT 仍不支持**（内核无驱动），见 `../device/lenovo/b8000/STORAGE.md` §6 |
-| 关机充电（KPOC） | ✅ 已实测通过（2026-12-06）；内核修复在 `mediatek/custom/blade10/kernel/core/src/board.c` 的 `mt_power_off`（`rtc_mark_kpoc()` + `arch_reset(0,"kpoc")`），关机插充电器停在充电界面（见 `archive/power/CHARGER-KPOC.md`） |
-| 背光 / USB / adb | ✅ |
-| 音频 / 媒体播放 | ✅ 内核 ALSA 驱动 + tiny HAL；`tinyplay`、AudioFlinger、MediaPlayer（铃声/音乐）均已试听正常；蓝牙 A2DP 出声已验证 |
-| H.264 硬解（MTK OMX） | ✅ 4.4 `libMtkOmxVdec`/`libvcodecdrv` 全链路；输出端口 ByteBuffer 解耦 + `SoftwareRenderer` UFO->YV12（不再原地改 DPB），1080p 渲染 ~43 fps；Gallery seek / Moonlight / VLC 硬解均正常（见 `archive/video/VIDEO.md` 第二部分 §13） |
-| 蓝牙 | ✅ AOSP 8.1 栈 + `libbt-vendor`；BT ON、WiFi+BT 共存、A2DP 出声均已上机验证（见 `archive/bluetooth/BLUETOOTH-PORT.md` §9） |
-| 传感器（BMA056 加速度） | ✅ 加速度/磁力/光感已上报；自动旋转可用（见 `../device/lenovo/b8000/SENSOR.md`、`archive/display-gpu/GPU-ROTATION-RE.md` §9） |
-| 振动（MT6320 PMIC） | ✅ 框架 → HIDL `android.hardware.vibrator@1.0` → legacy HAL → `/sys/class/timed_output/vibrator/enable` 全链路；`cmd vibrator` 和应用振动可用（见 `../device/lenovo/b8000/VIBRATOR.md`） |
-| 摄像头（后置 A5142） | ✅ 8.1 provider 2.4 + HAL1 桥（4.4 HAL 独立进程）：预览、2560×1920 拍照、触控对焦、720p（1280×720）H.264+AAC 硬编码录像均已实机验证（约 22 fps）；Camera1 + Camera2 legacy（CameraX 预览/扫码已通，见 `CAMERA-PORT.md` §0.2）。录像细节见 §0.1，ION 泄漏修复见 §0.3 |
-| GPS（MT6628） | ✅ 4.4 `gps.default.so` + `mnld`/`libmnlp` 走 8.1 gnss passthrough；框架链路验证通过，室外可搜星定位。AGPS 暂停（`../device/lenovo/b8000/GPS.md` §11） |
-| FM | 放弃（2026-12-06，不需要）。内核有 `CONFIG_MTK_FM=y`，但没有 `/dev/fm`、8.1 也没有 FM HAL/App |
+| `$AOSP/device/lenovo/b8000` | 设备树：`device.mk`、overlay、`rootdir/`、`prebuilt/`（厂商 blob）、相机桥、`blob.md` |
+| `$AOSP/b8000-work` | 本仓库：移植文档、脚本、探针、bundle |
+| `$KERNEL` | 3.4.67 内核源码（camera/lens/alsps/combo/sound/usb 等改动） |
+| `$TWRP44` | TWRP 4.4 构建树；B8000 的 TWRP 移植在 `$SRC/lenovo_b6000-8000_kernel_source/twrp` |
 
-> **Git 规则**：只允许本地 `commit`；**禁止 `git push` / `repo upload` /
-> 任何远端写操作**。需要备份时用本地 branch/tag。
+## 编译
 
-WiFi 最终 `system.img`：md5 `dc6446af92376c28942c239849ef3d3f`。
+### 1. 准备源码树
 
-## 2026-12-01 实机只读核对
+基线是 `android-8.1.0_r81`：
 
-设备当前状态（只读 `adb shell` + 主机 `debugfs`，未做任何修改）：
+```sh
+mkdir -p $AOSP && cd $AOSP
+repo init -u https://android.googlesource.com/platform/manifest -b android-8.1.0_r81
+repo sync -j8
+```
 
-| 项 | 实测 |
-|---|---|
-| build | `8.1.0`，`Lenovo/aosp_b8000/b8000:8.1.0/<BUILD_ID>:userdebug/test-keys` |
-| WiFi | `wlan0 <设备WiFi MAC>`、`Wi-Fi is enabled`、`wlan.driver.status=ok`、HAL `CapEff=0x3000`、`153/190` 在；`ping` 网关/外网 0% 丢包 |
-| 硬解库 | 2026-12-07 实机核对：`libstagefright 13a6ec10`、`libstagefright_omx 9b4f29c2`、`media_codecs.xml fa19cfd7`（12-04 相机/MTK 编码器；旧值 8715f604）、`b8000-media.rc 6317faaf`；**`libhwui` 实机 `31db22b3`**（含 9888e851 逐行上传；`f91094bb` 是已废弃的 pbuffer 构建，不是当前源码构建值）。`libui eb7666d1`（CameraX 扫码）、`libandroid_runtime 39a4bbf5`（Camera2 legacy），以 `AGENTS.md` 基线和 `CAMERA-PORT.md` §0.2 为准 |
-| 传感器 | AL3320B `3-001c`（`als_raw` 可读）、BMA255 `3-0011`、BMM050 `3-0013`；`/dev/input/event*` 存在 |
-| 振动 | `/sys/class/timed_output/vibrator/enable`、HIDL `vibrator-1-0` running |
-| 音频 | `/dev/snd/*`、`audio-hal-2-0` / `audioserver` running |
-| 蓝牙 | `/dev/stpbt`、`persist.bluetooth.bdaddr=<设备BT MAC>` |
-| 相机 | `/dev/FM50AF`、`/dev/camera-isp`、`/dev/CAM_CAL_DRV` 权限正常 |
-| 存储 | 外置 SD 已挂载（vfat） |
+本工程对 AOSP 的改动（17 个工程 + 设备树）在 `bundles/<日期>/` 里，
+按 [「从 bundle 恢复源码」](#从-bundle-恢复源码) 一节取回；
+内核与 TWRP 仓库按上面的路径单独放好。
 
-## 关键文档
-
-### 活跃 / 维护手册
-
-| 文档 | 内容 |
-|---|---|
-| `../device/lenovo/b8000/WIFI.md` | **WiFi 维护手册 + 移植历史（合并版）** |
-| `../device/lenovo/b8000/SENSOR.md` | 传感器（BMA056/BMM056/AL3320B）维护 + 移植记录（合并版） |
-| `../device/lenovo/b8000/VIBRATOR.md` | 振动（MT6320 PMIC）维护 + 移植记录（合并版） |
-| `../device/lenovo/b8000/STORAGE.md` | 外置 microSD / USB OTG 挂载说明 |
-| `CAMERA-PORT.md` | 后置 A5142 移植维护手册（**当前状态见 §0**；§7.6/§8.7–§8.9 为 2026-11-25/26 的回滚历史，已被 §9–§15 取代） |
-| `FIRMWARE.md` | **原厂固件索引：4.2.2 工厂包 / 4.4.2 eMMC dump（$DUMP1）的偏移、提取记录、md5** |
-| `FLASH-RULES.md` | **刷机硬性规则：禁止在 Android 运行时写 p5；大文件传输必须校验 md5** |
-| `PATHS.md` | **路径/设备身份约定**（`$AOSP`/`$WORK` 等变量，文档里不写死绝对路径） |
-| `DEVICE-NOTES.md` | 设备操作规则、无蜂窝配置等 |
-| `../device/lenovo/b8000/blob.md` | **实际使用的 blob 与来源**（4.4.2/4.2.2 原厂、自建、非本机 ROM） |
-| `PORTING-MATRIX.md` | PVR/窗口路径的历史分析（2026-11-06，GPU 已打通，见 `archive/display-gpu/`） |
-| `REFERENCE-ME173X.md` | 同代 MTK 平板参考 |
-
-### 已结束项目（`archive/`，只作查阅）
-
-| 目录/文档 | 内容 |
-|---|---|
-| `archive/display-gpu/` | GPU/显示/旋转：`ARCH-CURRENT`、`STATUS-PVR-8.1`、`SUCCESS-WINDOW-PATH`、`GPU-ROTATION-RE`、`REV-WSEGL`、`CRASH-ANALYSIS`、`SF-CRASH-PROBE`、`runbook-window-probe` |
-| `archive/video/VIDEO.md` | **H.264 硬解（维护 + 逆向合并版）** |
-| `archive/audio/AUDIO-PORT.md` | 音频：ALSA 驱动 + tiny HAL + legacy policy |
-| `archive/bluetooth/` | `BLUETOOTH-PORT`（AOSP 8.1 栈 + `libbt-vendor`）、`BT-INIT-REVERSE`（4.4 逆向） |
-| `archive/power/` | `POWERKEY-HANG`（Qwdt）、`CHARGER-KPOC`、`KERNEL-FIX-20261106` |
-| `archive/misc/NEXT-DEVICE-ROUND.md` | 旧计划 |
-| `GPU-PORTING.md` / `GPU-REVERSING.md`（在 `../`） | GPU 移植总结与 blob 逆向（历史记录；现状见 `archive/display-gpu/STATUS-PVR-8.1.md`） |
-
-## 编译 / 刷机（速查）
+### 2. 编 system 镜像
 
 ```sh
 cd $AOSP
-source env.sh && source build/envsetup.sh
+export JAVA_HOME=${JAVA_HOME:-/usr/lib/jvm/java-8-openjdk-amd64}
+export PATH=$JAVA_HOME/bin:$PATH
+# AOSP 8.1 的构建脚本还要求 PATH 里有 python（py2）；只能用 python3 的
+# 发行版需要放一个 `python -> python2.7` 的 shim 目录进 PATH。
+source build/envsetup.sh
 lunch aosp_b8000-userdebug
-export ANDROID_DATA=$WORK/android-data
+export ANDROID_DATA=$WORK/android-data     # 必须可写，主机 dexpreopt 用
 m systemimage -j8
+# 产物：out/target/product/b8000/system.img（1 GiB）
 ```
 
-> 2026-12-07 起主机侧 dexpreopt 已打通（`art/runtime/mem_map.cc` 主机侧强制
-> `MAP_FIXED` + `ANDROID_DATA` 指向可写目录），不再需要
-> `WITH_DEXPREOPT=false`；镜像自带 boot image 和预置 odex。
+说明：
 
-**设备侧 adb 正常**（`adb shell` / `adb pull` 可用）。大文件传输推荐 MTP，
-或分块 `adb push`；**不论用哪种，推完都要校验 md5**（USB `adb push`
-传大文件可能中途断开，取决于主机 USB 控制器/虚拟化环境）：
+- 主机侧 dexpreopt 需要 `art/runtime/mem_map.cc` 的主机分支补丁（`MAP_FIXED`），
+  已在 `art` 工程里；不打这个补丁会报
+  `Failed to mmap at expected address`，那时只能退回 `WITH_DEXPREOPT=false`。
+- 改了 `device.mk` 的包列表后要 `m installclean` 再编，否则
+  `out/.../system` 里残留的 APK 会被重新收进镜像
+  （`installed-files.txt` 是按目录实际内容生成的）。
+- 只改文档/脚本不用重编；只改 `device/lenovo/b8000` 时增量 `m systemimage -j8`
+  即可。
+
+### 3. 编 boot 镜像（内核 + ramdisk）
+
+`BoardConfig.mk` 里 `TARGET_NO_KERNEL := true`，AOSP 不产出 `boot.img`，
+需要内核树和 ramdisk 单独打包：
+
+```sh
+# 3.1 内核（MTK 构建系统，约 15 分钟冷编）
+cd $KERNEL
+export PATH=$PWD/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.6/bin:$PATH
+./makeMtk -t -o=TARGET_BUILD_VARIANT=user blade10 n k
+# 产物：out/target/product/blade10/kernel_blade10.bin
+
+# 3.2 ramdisk（AOSP 树）
+cd $AOSP
+m ramdisk -j8
+# 产物：out/target/product/b8000/ramdisk.img
+
+# 3.3 打包成这台机器格式的 boot.img
+python3 $AOSP/b8000-work/scripts/pack-boot.py \
+    $KERNEL/out/target/product/blade10/kernel_blade10.bin \
+    out/target/product/b8000/ramdisk.img \
+    boot.img
+```
+
+`pack-boot.py` 按原厂 `boot.img` 的布局写 `ANDROID!` 头 + MTK 头
+（`0x58881688`，`KERNEL`/`ROOTFS`），kernel/ramdisk 按 2048 字节分页。
+**MTK 头的名字写错会导致无限重启**（boot 必须 `ROOTFS`），见 `FLASH-NOTES.md` §1。
+boot 分区只有 6 MiB，脚本会打印 `image size` / `spare` 并在超限时报错；
+2026-12-08 实测（`kernel_blade10.bin` + 当前 `ramdisk.img`）产出
+4,728,832 字节、spare 约 1.5 MiB。
+
+只用内核改动时，日常可以只重编 boot，不用动 system。
+
+## 刷机
+
+> ⚠ 刷机的硬性规则（禁止在 Android 运行时写分区、只能进 TWRP、
+> 每次回读 md5、刷完清理临时脚本）见 `AGENTS.md` 的「刷机铁律」
+> 与 `FLASH-RULES.md`；下面只列分区位置和步骤。
+
+分区位置（B8000-F）：
+
+| 分区 | 设备节点 | 备注 |
+|---|---|---|
+| system | `/dev/block/mmcblk0p5` | 1 GiB ext4，整镜像写 |
+| boot | `/dev/block/mmcblk0` 偏移 `0x2180000` | 裸偏移，512 字节扇区 → `seek=68608`，6 MiB |
+| recovery | `/dev/block/mmcblk0` 偏移 `0x2780000` | `seek=80896`，6 MiB；TWRP 装在这里 |
+| cache | `/dev/block/mmcblk0p6` | 126 MiB |
+| data | `/dev/block/mmcblk0p7` | 约 12.8 GiB，`/data` |
+
+### 0.2 首次刷机（原厂 4.4 → 8.1）
+
+1. **装 TWRP**：recovery 分区写 `$SRC/lenovo_b6000-8000_kernel_source/twrp`
+   构建出的 TWRP 镜像（`twrp/build-stockkernel-twrp.sh` 产物）：
+
+   ```sh
+   # TWRP 里（root）
+   dd if=/sdcard/recovery.img of=/dev/block/mmcblk0 bs=512 seek=80896 conv=notrunc
+   sync
+   dd if=/dev/block/mmcblk0 bs=512 skip=80896 count=12288 2>/dev/null | md5sum
+   ```
+
+2. **`/data` 要清空**：原厂 4.4 的 `/data` 是 FDE 加密的，8.1 的 `fs_mgr`
+   看到没有有效 ext4 超级块会重新格式化。**先把要留的东西拷出来**，
+   刷完后在 TWRP 里 `Wipe → Data`（或 `mkfs.ext4 /dev/block/mmcblk0p7`）。
+   不格式化的话可能卡在开机加密界面。
+
+3. 再按下面的步骤刷 `system.img`，最后刷 8.1 的 `boot.img`。
+
+### 1. 把镜像传到设备
+
+传输完**必须**校验 md5。推荐 MTP（不占 adb 带宽）：
 
 ```sh
 mkdir -p "$WORK/mtp" && jmtpfs "$WORK/mtp"
 cp system.img "$WORK/mtp/Internal shared storage/"
-adb shell md5sum /sdcard/system.img    # 必须等于主机 md5
+adb shell md5sum /sdcard/system.img        # 必须与主机 md5 相同
 fusermount -u "$WORK/mtp"
 ```
 
-分块推送、Wi-Fi adb 等其它方式见 `FLASH-RULES.md` §2。
+其它方式（USB `adb push`、Wi-Fi adb、分块 `cat` 追加）与踩坑见
+`FLASH-RULES.md` §2。外置 SD 也可，TWRP 里路径是 `/external_sd`。
 
-> ⚠ **绝对禁止在 Android 运行时写 `/dev/block/mmcblk0p5`**（包括 `adb shell`、
-> `su 0`、rootcmd）。system.img 只能在 **TWRP** 里刷，详见
-> `FLASH-RULES.md`。
-
-TWRP 里刷 system：
+### 2. 在 TWRP 里刷 system
 
 ```sh
-# TWRP Advanced → Terminal（root），或确认 adb shell id 是 uid=0
-dd if=/data/local/tmp/system.img of=/dev/block/mmcblk0p5 bs=1048576 count=1024
-sync
-dd if=/dev/block/mmcblk0p5 bs=1048576 count=1024 2>/dev/null | md5sum
+adb reboot recovery
+# 确认是 root：输出 uid=0(root)
+adb shell id
+
+# 写入（1 GiB = 1024 个 1 MiB 块）
+adb shell 'dd if=/sdcard/system.img of=/dev/block/mmcblk0p5 bs=1048576 count=1024'
+adb shell sync
+
+# 回读校验，必须与主机 system.img 的 md5 一致
+adb shell 'dd if=/dev/block/mmcblk0p5 bs=1048576 count=1024 2>/dev/null | md5sum'
 ```
 
-详见 `FLASH-RULES.md` 与 `../device/lenovo/b8000/WIFI.md`、`../FLASH-GUIDE.md`。
+> TWRP 自带 adb 时 `adb shell` 有时是 uid 2000；用 TWRP 的
+> **Advanced → Terminal**（一定是 root）执行上面的 `dd` 更稳。
 
-## 截图
+### 3. 刷 boot（只在改了内核/ramdisk 时）
 
 ```sh
-scripts/screencap.sh shot.png <adb-serial>
+# 传 boot.img 到设备后，在 TWRP 里执行
+adb shell 'dd if=/sdcard/boot.img of=/dev/block/mmcblk0 bs=512 seek=68608 conv=notrunc'
+adb shell sync
+
+# 回读：boot 占 6 MiB = 12288 个 512 字节扇区
+adb shell 'dd if=/dev/block/mmcblk0 bs=512 skip=68608 count=12288 2>/dev/null | md5sum'
 ```
 
-这台设备的 adbd shell 走 pty，`adb exec-out screencap -p > x.png`
-会把 PNG 二进制流改写坏；必须先在设备上落盘再 `adb pull`。
-`WARNING: linker: ... unused DT entry` 是 4.4 PowerVR/gralloc blob 打在
-stderr 的无害警告，不要用 `2>&1` 把它并进文件。
+### 4. 重启与验证
+
+```sh
+adb reboot
+adb shell getprop sys.boot_completed        # 期望 1
+adb shell getprop ro.build.display.id       # 期望是刚编出来的构建号
+```
+
+第一次开机已经是预置 odex 的镜像，不需要等 `dex2oat`；如果卡在开机动画，
+先看 `adb logcat -b crash` 和 `dmesg`。
+
+### 刷单个文件（不走整镜像）
+
+只改一两个 `.so`/APK 时，可以在 TWRP 里 `mount /system` 后覆盖，
+但**必须补 SELinux 标签**：TWRP 的 `cp` 会重建 inode，标签退化成
+`u:object_r:system_file:s0`，init 会拒绝启动对应服务（`healthd` 崩过一次整机）。
+补标签用 TWRP 的 `/sbin/chcon`（TWRP 的 4.4 linker 跑不了 `/system/bin/toybox`），
+正确值用运行时的 `restorecon -n -v <path>` 查。批量核对：
+
+```sh
+restorecon -n -v -R /system/bin /system/lib
+# 期望 0 条 Relabeling
+```
+
+> `/system/vendor` 会报 ~265 条 `vendor_file -> system_file`，属正常：
+> 本机 vendor 在 system 分区内、按路径规则该是 `system_file`，
+> 且 cmdline 固定 `androidboot.selinux=permissive`，两种标签都能跑。
+
+## 已知限制
+
+- **Camera2 只走 legacy**：Camera1 API 完整；CameraX 预览/扫码可用，
+  高级 Camera2 特性不支持。
+- **AGPS 暂停**：原厂依赖的 `mtk_agpsd` 私有通道 8.1 没有，室外冷启动搜星较慢。
+- **exFAT 不支持**：U 盘用 FAT32。
+- **FM 放弃**：没有 8.1 FM HAL/App。
+- 1080p 硬解是 `ByteBuffer + SoftwareRenderer` 的 YV12 路径，CPU 参与 de-tile，
+  60 fps 片源余量不足。
+
+## 参考项目
+
+| 项目 | 用途 |
+|---|---|
+| [AOSP `android-8.1.0_r81`](https://android.googlesource.com/platform/manifest) + Android Go（`go_defaults_common.mk`） | 移植目标基线 |
+| Lenovo B6000/B8000 开源内核（3.4.67） | 内核基线（camera/lens/alsps/combo/sound/usb 改动都在此树上） |
+| TWRP 4.4 树（`$TWRP44`） | recovery；B8000 的配置/打包脚本在 `$SRC/lenovo_b6000-8000_kernel_source/twrp` |
+| ASUS ME173X（MT6589）LineageOS 14.1 设备树 | PowerVR/EGL/窗口路径的公开参考，笔记见 `REFERENCE-ME173X.md` |
+| 原厂 4.2.2 工厂包 / 4.4.2 全盘 dump | MTK 4.4 blob 与固件来源，索引见 `FIRMWARE.md`；用到哪些、来自哪里见 `../device/lenovo/b8000/blob.md` |
+
+## 文档索引
+
+### 维护手册
+
+| 文档 | 内容 |
+|---|---|
+| `AGENTS.md` | 工作规则、当前镜像与硬解基线的 md5 清单 |
+| `FLASH-RULES.md` | 刷机硬性规则、大文件传输与校验 |
+| `FIRMWARE.md` | 原厂固件索引（4.2.2 工厂包 / 4.4.2 dump 的偏移、提取、md5） |
+| `PATHS.md` | 路径与设备身份约定（`$AOSP`/`$WORK` 等变量） |
+| `FLASH-NOTES.md` | MTK 头名字（boot=`ROOTFS`/recovery=`RECOVERY`）、fastboot 限制、恢复原厂 boot |
+| `CAMERA-PORT.md` | 相机整条链（provider/HAL1 桥/4.4 HAL 宿主/硬编码器） |
+| `../device/lenovo/b8000/blob.md` | 进镜像的 65 个二进制 blob 及来源 |
+| `../device/lenovo/b8000/WIFI.md` | WiFi 维护 + 移植历史（含固定 MAC） |
+| `../device/lenovo/b8000/SENSOR.md` | 传感器与自动亮度 |
+| `../device/lenovo/b8000/VIBRATOR.md` | 振动链路 |
+| `../device/lenovo/b8000/STORAGE.md` | microSD / USB OTG |
+| `../device/lenovo/b8000/GPS.md` | GPS 集成与 AGPS 结论 |
+| `DEVICE-NOTES.md` | 无蜂窝配置、其它设备级注意事项 |
+| `PORTING-MATRIX.md` | PVR/窗口路径历史分析 |
+| `REFERENCE-ME173X.md` | 同代 MTK 平板参考 |
+
+### 已结束项目（`archive/`，只作查阅）
+
+| 文档 | 内容 |
+|---|---|
+| `archive/display-gpu/` | GPU/显示/旋转：当前架构、成功路径、逆向记录、崩溃分析 |
+| `archive/video/VIDEO.md` | H.264 硬解（维护 + 逆向合并版） |
+| `archive/audio/AUDIO-PORT.md` | 音频（ALSA + tiny HAL + legacy policy） |
+| `archive/bluetooth/` | 蓝牙 8.1 栈 + 4.4 逆向 |
+| `archive/power/` | 电源键卡死、关机充电、内核修复 |
 
 ## 从 bundle 恢复源码
 
 改过的 AOSP 工程都打了 git bundle，放在 `bundles/<日期>/`
-（当前 `bundles/2026-12-08/`），并用 `INDEX.md` 记录每个工程的
-基线、HEAD、提交列表和取回步骤。
+（当前 `bundles/2026-12-08/`），`INDEX.md` 里记录每个工程的基线、HEAD、
+提交列表和大小。
 
-基线是 AOSP 8.1.0_r81 标签 `refs/tags/android-8.1.0_r81`。bundle 里只有
-`HEAD` 一个引用（repo 检出是 detached HEAD），只含相对基线的增量。
-
-### 前提
-
-接收方要先有同一基线的 AOSP 树：
+基线是 `refs/tags/android-8.1.0_r81`，bundle 只含相对基线的增量，
+里面只有 `HEAD` 一个引用（repo 检出是 detached HEAD）。
 
 ```sh
-repo init -u <manifest-url> -b android-8.1.0_r81
-repo sync -j8
-```
-
-### 恢复某个工程
-
-以 `frameworks/base` 为例：
-
-```sh
+# 单个工程
 cd $AOSP/frameworks/base
-git bundle verify <bundle-dir>/frameworks-base.bundle   # 应输出 "is okay"
+git bundle verify <bundle-dir>/frameworks-base.bundle     # 应输出 "is okay"
 git fetch <bundle-dir>/frameworks-base.bundle HEAD
-git log --oneline -3 FETCH_HEAD                         # 核对提交
-git checkout -b b8000 FETCH_HEAD                        # 或 cherry-pick 需要的
-```
+git checkout -b b8000 FETCH_HEAD
 
-批量恢复全部 AOSP 工程：
-
-```sh
+# 全部工程（device/lenovo/b8000 单独处理）
 B=$AOSP/b8000-work/bundles/2026-12-08
 for b in "$B"/*.bundle; do
-    case "$b" in *device-lenovo*) continue ;; esac   # 单独处理，见下一节
-    p=$(basename "$b" .bundle | tr '-' '/')          # frameworks-base -> frameworks/base
-    [ -d "$AOSP/$p" ] || { echo "skip (no dir): $p"; continue; }
-    ( cd "$AOSP/$p" &&
-      git bundle verify "$b" >/dev/null &&
-      git fetch "$b" HEAD &&
-      git checkout -B b8000 FETCH_HEAD ) || echo "FAIL: $p"
+    case "$b" in *device-lenovo*) continue ;; esac
+    p=$(basename "$b" .bundle | tr '-' '/')
+    [ -d "$AOSP/$p" ] || { echo "skip: $p"; continue; }
+    ( cd "$AOSP/$p" && git bundle verify "$b" >/dev/null &&
+      git fetch "$b" HEAD && git checkout -B b8000 FETCH_HEAD ) || echo "FAIL: $p"
 done
 ```
 
-文件名把 `/` 换成了 `-`，当前 17 个工程名里没有 `-`，所以上面反推是唯一的；
-以后新增工程请以 `bundles/<日期>/INDEX.md` 的清单为准。
-
-`verify` 报「lacks these prerequisite commits」说明接收方的树不是
-`android-8.1.0_r81` 基线，重新 `repo sync` 到该标签再取。
-
-### `device/lenovo/b8000`（树内独立仓库）
-
-它不在 repo manifest 里，bundle 是**完整历史**（不依赖基线）：
+`device/lenovo/b8000` 不在 repo manifest 里，bundle 是**完整历史**
+（含所有提交，不依赖 AOSP 基线）：
 
 ```sh
 git clone <bundle-dir>/device-lenovo-b8000.bundle $AOSP/device/lenovo/b8000
-cd $AOSP/device/lenovo/b8000
-git checkout -b b8000                # clone 出来是 detached HEAD
-git apply <bundle-dir>/device-lenovo-b8000.worktree.patch   # 未提交的文档/脚本改动
+git -C $AOSP/device/lenovo/b8000 checkout -b b8000   # clone 出来是 detached HEAD
 ```
 
-`worktree.patch` 基于该仓库 `HEAD`（`fe7ffa8`）；在干净检出上应用，
-别在已经改过的工作区里重复应用。
-
-### 校验恢复结果
-
-```sh
-# 工程：HEAD 应与 INDEX.md 的 HEAD 列一致
-git -C $AOSP/frameworks/base rev-parse --short=10 HEAD
-
-# device：工作区改动应与 patch 一致
-git -C $AOSP/device/lenovo/b8000 apply --reverse --check \
-    <bundle-dir>/device-lenovo-b8000.worktree.patch
-```
-
-恢复后按 `AGENTS.md` 的「设备 + 源码 + 文档三处同步」核对，
-再 `m systemimage -j8` 确认能编出镜像。
+`verify` 报「lacks these prerequisite commits」说明接收方不是
+`android-8.1.0_r81` 基线，重新 `repo sync` 到该标签再取。
 
 ## 仓库说明
 
-这个仓库只跟踪文档、脚本、补丁和探针源码。
-`backups/`、`blobs/`、`sysroot/`、`rescue/`、`ghidra*/`、`logs/`、`tmp/`
-等大文件/现场数据留在本地，已在 `.gitignore` 中排除。
-`bundles/` 是导出的 git bundle（含二进制），**随仓库提交**，用于离线恢复源码。
+`b8000-work` 跟踪文档、脚本、补丁和探针源码；`backups/`、`blobs/`、
+`logs/`、`rescue/`、`sysroot/` 等大文件/现场数据只留本地（已在 `.gitignore`）。
+`bundles/` 是导出的 git bundle（含二进制），随仓库提交，用于离线恢复源码。
+
+截图（`*.png`/`*.jpg` 等）一律不入库；需要说明画面时用文字和命令。
+
+> 提交、备份与远端规则统一见 `AGENTS.md` 的「Git 规则」。
