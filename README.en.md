@@ -325,7 +325,7 @@ git checkout -b b8000 FETCH_HEAD
 # all projects (device/lenovo/b8000 is handled separately)
 B=$AOSP/b8000-work/bundles/2026-12-08
 for b in "$B"/*.bundle; do
-    case "$b" in *device-lenovo*) continue ;; esac
+    case "$b" in *device-lenovo*|*lenovo-b8000-twrp*) continue ;; esac
     p=$(basename "$b" .bundle | tr '-' '/')
     [ -d "$AOSP/$p" ] || { echo "skip: $p"; continue; }
     ( cd "$AOSP/$p" && git bundle verify "$b" >/dev/null &&
@@ -343,6 +343,19 @@ git -C $AOSP/device/lenovo/b8000 checkout -b b8000   # clone lands on detached H
 
 If `verify` reports «lacks these prerequisite commits», the receiving tree is not
 on the `android-8.1.0_r81` baseline; re-run `repo sync` to that tag first.
+
+### `lenovo_b8000-twrp` (TWRP port, standalone repository)
+
+The TWRP port (formerly `twrp/` inside the Lenovo package) is a standalone
+repository; its bundle is the complete history too:
+
+```sh
+git clone <bundle-dir>/lenovo_b8000-twrp.bundle $SRC/lenovo_b8000-twrp
+git -C $SRC/lenovo_b8000-twrp checkout -b main
+```
+
+Building it needs `$TWRP44` (the TWRP 4.4 tree) and a self-compiled kernel
+(`SRC_ZIMAGE`); see `docs/FLASH-RULES.md` §7.1.
 
 ## Repository notes
 

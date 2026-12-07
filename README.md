@@ -305,7 +305,7 @@ git checkout -b b8000 FETCH_HEAD
 # 全部工程（device/lenovo/b8000 单独处理）
 B=$AOSP/b8000-work/bundles/2026-12-08
 for b in "$B"/*.bundle; do
-    case "$b" in *device-lenovo*) continue ;; esac
+    case "$b" in *device-lenovo*|*lenovo-b8000-twrp*) continue ;; esac
     p=$(basename "$b" .bundle | tr '-' '/')
     [ -d "$AOSP/$p" ] || { echo "skip: $p"; continue; }
     ( cd "$AOSP/$p" && git bundle verify "$b" >/dev/null &&
@@ -323,6 +323,18 @@ git -C $AOSP/device/lenovo/b8000 checkout -b b8000   # clone 出来是 detached 
 
 `verify` 报「lacks these prerequisite commits」说明接收方不是
 `android-8.1.0_r81` 基线，重新 `repo sync` 到该标签再取。
+
+### `lenovo_b8000-twrp`（TWRP 移植，独立仓库）
+
+TWRP 移植（原 Lenovo 开源包的 `twrp/`）已拆成独立仓库，bundle 同样是完整历史：
+
+```sh
+git clone <bundle-dir>/lenovo_b8000-twrp.bundle $SRC/lenovo_b8000-twrp
+git -C $SRC/lenovo_b8000-twrp checkout -b main
+```
+
+构建时需要 `$TWRP44`（TWRP 4.4 源码树）和自编译内核（`SRC_ZIMAGE`），
+命令见 `docs/FLASH-RULES.md` §7.1。
 
 ## 仓库说明
 
