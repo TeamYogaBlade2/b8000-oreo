@@ -295,6 +295,8 @@ restorecon -n -v -R /system/bin /system/lib
 | `docs/DEVICE-NOTES.md` | No-cellular configuration and other device-level notes |
 | `docs/PORTING-MATRIX.md` | PVR/window-path historical analysis |
 | `docs/REFERENCE-ME173X.md` | Reference notes on a sibling MTK tablet |
+| `docs/B6000_B8000_Blade_MB_H302_20130815-3.pdf`, `docs/B6000_B8000_Blade_MB_h302-Si-20130816.pdf` | B6000/B8000 mainboard (H302) schematics / component placement |
+| `docs/blobs-md5.txt` | md5 of the local GPU blob copies (group D in `blob.md`) |
 
 ### Completed projects (`docs/archive/`, for reference only)
 

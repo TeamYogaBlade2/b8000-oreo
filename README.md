@@ -275,6 +275,8 @@ restorecon -n -v -R /system/bin /system/lib
 | `docs/DEVICE-NOTES.md` | 无蜂窝配置、其它设备级注意事项 |
 | `docs/PORTING-MATRIX.md` | PVR/窗口路径历史分析 |
 | `docs/REFERENCE-ME173X.md` | 同代 MTK 平板参考 |
+| `docs/B6000_B8000_Blade_MB_H302_20130815-3.pdf`、`docs/B6000_B8000_Blade_MB_h302-Si-20130816.pdf` | B6000/B8000 主板（H302）原理图/位号图 |
+| `docs/blobs-md5.txt` | 本地 GPU 库副本的 md5（对应 `blob.md` 的 D 组） |
 
 ### 已结束项目（`docs/archive/`，只作查阅）
 
