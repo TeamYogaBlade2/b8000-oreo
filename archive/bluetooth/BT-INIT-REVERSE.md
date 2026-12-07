@@ -197,7 +197,7 @@ H4 线上格式（`BT_SendHciCommand` 组包）：
 4. 把 `cfg[0..5]` 写到 `/data/BT_Addr`（6 字节）并尝试写 NVM。
 5. 发 `0xFC1A`，参数是 `cfg[5..0]`（反序，HCI 要 LSB first）。
 
-所以 `cfg[0..5]` 始终是**显示序**（`00:08:22:9A:AA:FD`），
+所以 `cfg[0..5]` 始终是**显示序**（`<设备BT MAC>`），
 命令里才反成 `FD AA 9A 22 08 00`。
 
 ## 6. NVRAM 读取细节

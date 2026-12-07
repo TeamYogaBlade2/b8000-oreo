@@ -1,5 +1,7 @@
 # B8000 Android 8.1 移植 —— 工作区索引
 
+> 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [PATHS.md](PATHS.md)。
+
 设备：Lenovo YOGA Tablet 10 B8000-F（MT8389/MT6589，blade10 主板）
 基线：AOSP 8.1.0_r81 + Android Go
 
@@ -44,13 +46,13 @@ WiFi 最终 `system.img`：md5 `dc6446af92376c28942c239849ef3d3f`。
 
 | 项 | 实测 |
 |---|---|
-| build | `8.1.0`，`Lenovo/aosp_b8000/b8000:8.1.0/OC/aa11251209:userdebug/test-keys` |
-| WiFi | `wlan0 00:08:22:77:bd:18`、`Wi-Fi is enabled`、`wlan.driver.status=ok`、HAL `CapEff=0x3000`、`153/190` 在；`ping` 网关/外网 0% 丢包 |
+| build | `8.1.0`，`Lenovo/aosp_b8000/b8000:8.1.0/<BUILD_ID>:userdebug/test-keys` |
+| WiFi | `wlan0 <设备WiFi MAC>`、`Wi-Fi is enabled`、`wlan.driver.status=ok`、HAL `CapEff=0x3000`、`153/190` 在；`ping` 网关/外网 0% 丢包 |
 | 硬解库 | 2026-12-07 实机核对：`libstagefright 13a6ec10`、`libstagefright_omx 9b4f29c2`、`media_codecs.xml fa19cfd7`（12-04 相机/MTK 编码器；旧值 8715f604）、`b8000-media.rc 6317faaf`；**`libhwui` 实机 `31db22b3`**（含 9888e851 逐行上传；`f91094bb` 是已废弃的 pbuffer 构建，不是当前源码构建值）。`libui eb7666d1`（CameraX 扫码）、`libandroid_runtime 39a4bbf5`（Camera2 legacy），以 `AGENTS.md` 基线和 `CAMERA-PORT.md` §0.2 为准 |
 | 传感器 | AL3320B `3-001c`（`als_raw` 可读）、BMA255 `3-0011`、BMM050 `3-0013`；`/dev/input/event*` 存在 |
 | 振动 | `/sys/class/timed_output/vibrator/enable`、HIDL `vibrator-1-0` running |
 | 音频 | `/dev/snd/*`、`audio-hal-2-0` / `audioserver` running |
-| 蓝牙 | `/dev/stpbt`、`persist.bluetooth.bdaddr=00:08:22:9a:aa:fd` |
+| 蓝牙 | `/dev/stpbt`、`persist.bluetooth.bdaddr=<设备BT MAC>` |
 | 相机 | `/dev/FM50AF`、`/dev/camera-isp`、`/dev/CAM_CAL_DRV` 权限正常 |
 | 存储 | 外置 SD 已挂载（vfat） |
 
@@ -66,7 +68,8 @@ WiFi 最终 `system.img`：md5 `dc6446af92376c28942c239849ef3d3f`。
 | `../device/lenovo/b8000/STORAGE.md` | 外置 microSD / USB OTG 挂载说明 |
 | `CAMERA-PORT.md` | 后置 A5142 移植维护手册（**当前状态见 §0**；§7.6/§8.7–§8.9 为 2026-11-25/26 的回滚历史，已被 §9–§15 取代） |
 | `FIRMWARE.md` | **原厂固件索引：4.2.2 工厂包 / 4.4.2 eMMC dump（all1）的偏移、提取记录、md5** |
-| `FLASH-RULES.md` | **刷机硬性规则：禁止在 Android 运行时写 p5；大文件只用 MTP** |
+| `FLASH-RULES.md` | **刷机硬性规则：禁止在 Android 运行时写 p5；大文件传输必须校验 md5** |
+| `PATHS.md` | **路径/设备身份约定**（`$AOSP`/`$WORK` 等变量，文档里不写死绝对路径） |
 | `DEVICE-NOTES.md` | 设备操作规则、无蜂窝配置等 |
 | `PORTING-MATRIX.md` | PVR/窗口路径的历史分析（2026-11-06，GPU 已打通，见 `archive/display-gpu/`） |
 | `REFERENCE-ME173X.md` | 同代 MTK 平板参考 |
@@ -86,10 +89,10 @@ WiFi 最终 `system.img`：md5 `dc6446af92376c28942c239849ef3d3f`。
 ## 编译 / 刷机（速查）
 
 ```sh
-cd ~/source/android-go
+cd $AOSP
 source env.sh && source build/envsetup.sh
 lunch aosp_b8000-userdebug
-export ANDROID_DATA=/tmp/opencode/android-data
+export ANDROID_DATA=$WORK/android-data
 m systemimage -j8
 ```
 
@@ -97,14 +100,18 @@ m systemimage -j8
 > `MAP_FIXED` + `ANDROID_DATA` 指向可写目录），不再需要
 > `WITH_DEXPREOPT=false`；镜像自带 boot image 和预置 odex。
 
-**设备侧 adb 正常**（`adb shell` / `adb pull` 可用）。大文件传输**只用 MTP**
-（VirtualBox 下 USB `adb push` 约 5 秒会断，microSD 中转也出现过损坏）：
+**设备侧 adb 正常**（`adb shell` / `adb pull` 可用）。大文件传输推荐 MTP，
+或分块 `adb push`；**不论用哪种，推完都要校验 md5**（USB `adb push`
+传大文件可能中途断开，取决于主机 USB 控制器/虚拟化环境）：
 
 ```sh
-mkdir -p /tmp/opencode/mtp && jmtpfs /tmp/opencode/mtp
-cp system.img "/tmp/opencode/mtp/Internal shared storage/"
-fusermount -u /tmp/opencode/mtp
+mkdir -p "$WORK/mtp" && jmtpfs "$WORK/mtp"
+cp system.img "$WORK/mtp/Internal shared storage/"
+adb shell md5sum /sdcard/system.img    # 必须等于主机 md5
+fusermount -u "$WORK/mtp"
 ```
+
+分块推送、Wi-Fi adb 等其它方式见 `FLASH-RULES.md` §2。
 
 > ⚠ **绝对禁止在 Android 运行时写 `/dev/block/mmcblk0p5`**（包括 `adb shell`、
 > `su 0`、rootcmd）。system.img 只能在 **TWRP** 里刷，详见
@@ -124,7 +131,7 @@ dd if=/dev/block/mmcblk0p5 bs=1048576 count=1024 2>/dev/null | md5sum
 ## 截图
 
 ```sh
-scripts/screencap.sh /tmp/b8000.png <adb-serial>
+scripts/screencap.sh shot.png <adb-serial>
 ```
 
 这台设备的 adbd shell 走 pty，`adb exec-out screencap -p > x.png`
@@ -132,8 +139,88 @@ scripts/screencap.sh /tmp/b8000.png <adb-serial>
 `WARNING: linker: ... unused DT entry` 是 4.4 PowerVR/gralloc blob 打在
 stderr 的无害警告，不要用 `2>&1` 把它并进文件。
 
+## 从 bundle 恢复源码
+
+改过的 AOSP 工程都打了 git bundle，放在 `bundles/<日期>/`
+（当前 `bundles/2026-12-08/`），并用 `INDEX.md` 记录每个工程的
+基线、HEAD、提交列表和取回步骤。
+
+基线是 AOSP 8.1.0_r81 标签 `refs/tags/android-8.1.0_r81`。bundle 里只有
+`HEAD` 一个引用（repo 检出是 detached HEAD），只含相对基线的增量。
+
+### 前提
+
+接收方要先有同一基线的 AOSP 树：
+
+```sh
+repo init -u <manifest-url> -b android-8.1.0_r81
+repo sync -j8
+```
+
+### 恢复某个工程
+
+以 `frameworks/base` 为例：
+
+```sh
+cd $AOSP/frameworks/base
+git bundle verify <bundle-dir>/frameworks-base.bundle   # 应输出 "is okay"
+git fetch <bundle-dir>/frameworks-base.bundle HEAD
+git log --oneline -3 FETCH_HEAD                         # 核对提交
+git checkout -b b8000 FETCH_HEAD                        # 或 cherry-pick 需要的
+```
+
+批量恢复全部 AOSP 工程：
+
+```sh
+B=$AOSP/b8000-work/bundles/2026-12-08
+for b in "$B"/*.bundle; do
+    case "$b" in *device-lenovo*) continue ;; esac   # 单独处理，见下一节
+    p=$(basename "$b" .bundle | tr '-' '/')          # frameworks-base -> frameworks/base
+    [ -d "$AOSP/$p" ] || { echo "skip (no dir): $p"; continue; }
+    ( cd "$AOSP/$p" &&
+      git bundle verify "$b" >/dev/null &&
+      git fetch "$b" HEAD &&
+      git checkout -B b8000 FETCH_HEAD ) || echo "FAIL: $p"
+done
+```
+
+文件名把 `/` 换成了 `-`，当前 17 个工程名里没有 `-`，所以上面反推是唯一的；
+以后新增工程请以 `bundles/<日期>/INDEX.md` 的清单为准。
+
+`verify` 报「lacks these prerequisite commits」说明接收方的树不是
+`android-8.1.0_r81` 基线，重新 `repo sync` 到该标签再取。
+
+### `device/lenovo/b8000`（树内独立仓库）
+
+它不在 repo manifest 里，bundle 是**完整历史**（不依赖基线）：
+
+```sh
+git clone <bundle-dir>/device-lenovo-b8000.bundle $AOSP/device/lenovo/b8000
+cd $AOSP/device/lenovo/b8000
+git checkout -b b8000                # clone 出来是 detached HEAD
+git apply <bundle-dir>/device-lenovo-b8000.worktree.patch   # 未提交的文档/脚本改动
+```
+
+`worktree.patch` 基于该仓库 `HEAD`（`fe7ffa8`）；在干净检出上应用，
+别在已经改过的工作区里重复应用。
+
+### 校验恢复结果
+
+```sh
+# 工程：HEAD 应与 INDEX.md 的 HEAD 列一致
+git -C $AOSP/frameworks/base rev-parse --short=10 HEAD
+
+# device：工作区改动应与 patch 一致
+git -C $AOSP/device/lenovo/b8000 apply --reverse --check \
+    <bundle-dir>/device-lenovo-b8000.worktree.patch
+```
+
+恢复后按 `AGENTS.md` 的「设备 + 源码 + 文档三处同步」核对，
+再 `m systemimage -j8` 确认能编出镜像。
+
 ## 仓库说明
 
 这个仓库只跟踪文档、脚本、补丁和探针源码。
 `backups/`、`blobs/`、`sysroot/`、`rescue/`、`ghidra*/`、`logs/`、`tmp/`
 等大文件/现场数据留在本地，已在 `.gitignore` 中排除。
+`bundles/` 是导出的 git bundle（含二进制），**随仓库提交**，用于离线恢复源码。

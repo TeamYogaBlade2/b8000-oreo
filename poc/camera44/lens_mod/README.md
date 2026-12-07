@@ -1,5 +1,7 @@
 # b8000_lens —— 直接 I2C 控制 VCM 的内核模块（调试用）
 
+> 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [../../../PATHS.md](../../../PATHS.md)。
+
 用途：绕过 `/dev/FM50AF`，从 `/proc/b8000_lens` 直接读写镜头驱动 IC，
 用来判断“镜头到底动没动”“供电/协议是哪一层的问题”。
 
@@ -9,9 +11,9 @@ Permissive，root 即可）。
 ## 编译
 
 ```sh
-KSRC=~/source/android_kernel_lenovo_b8000-new/kernel
-KOBJ=~/source/android_kernel_lenovo_b8000-new/out/target/product/blade10/obj/KERNEL_OBJ
-CC=~/source/android_kernel_lenovo_b8000-new/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.7/bin/arm-linux-androideabi-
+KSRC=$KERNEL/kernel
+KOBJ=$KERNEL/out/target/product/blade10/obj/KERNEL_OBJ
+CC=$KERNEL/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.7/bin/arm-linux-androideabi-
 
 make -C $KSRC M=$PWD O=$KOBJ ARCH=arm CROSS_COMPILE=$CC \
      TARGET_PRODUCT=blade10 PROJECT=blade10 modules
@@ -23,9 +25,9 @@ make -C $KSRC M=$PWD O=$KOBJ ARCH=arm CROSS_COMPILE=$CC \
 `myinsmod` 用 NDK 工具链编：
 
 ```sh
-NDK=~/source/android-go/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9/bin/arm-linux-androideabi-gcc
-SYS=~/source/android-go/prebuilts/ndk/r13/platforms/android-24/arch-arm
-LIBS=~/source/android-go/out/target/product/b8000/system/lib
+NDK=$AOSP/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9/bin/arm-linux-androideabi-gcc
+SYS=$AOSP/prebuilts/ndk/r13/platforms/android-24/arch-arm
+LIBS=$AOSP/out/target/product/b8000/system/lib
 $NDK -fPIE -pie -O2 -nostdinc -nostdlib -I. -Wl,--dynamic-linker=/system/bin/linker \
      -o myinsmod myinsmod.c $SYS/usr/lib/crtbegin_dynamic.o -L$LIBS -lc -ldl \
      $SYS/usr/lib/crtend_android.o

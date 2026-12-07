@@ -1,0 +1,4 @@
+ M SENSOR.md
+ M STORAGE.md
+ M WIFI.md
+ M rootdir/b8000-postboot.sh

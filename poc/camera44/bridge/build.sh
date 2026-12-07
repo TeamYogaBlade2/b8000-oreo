@@ -7,7 +7,7 @@
 # 用法: ./build.sh [AOSP_ROOT]   产物写到 ./out
 set -e
 
-AOSP=${1:-${ANDROID_BUILD_TOP:-$HOME/source/android-go}}
+AOSP=${1:-${ANDROID_BUILD_TOP:?请传入 AOSP 根目录，或先在 AOSP 树里 source build/envsetup.sh}}
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=$HERE/out
 mkdir -p "$OUT"

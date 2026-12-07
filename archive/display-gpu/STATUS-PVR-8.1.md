@@ -1,5 +1,6 @@
 # PVR（4.4 blob）在 Android 8.1 上驱动 GPU —— 成果固化
 
+> 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [../../PATHS.md](../../PATHS.md)。
 > **日期**：2026-11-09
 > **目标**：把 MT6589/B8000 上 4.4 时代的 PowerVR 用户空间 blob
 > （`1.12@2824438`）在 Android 8.1 上跑起来，并真正驱动显示与触摸。
@@ -102,7 +103,8 @@
 4. **重启 SF 会把 bootanim 重新拉起且永不退出**。
    救法：`setprop service.bootanim.exit 1`。
 5. **`gpu-off.sh` 会连带删掉 shim HWC**，必须手动放回。
-6. **`adb push` 超过约 1MB 会打死 adbd**，必须 `split -b 100000` 分片 + `cat` 合并。
+6. **`adb push` 传大文件可能被截断**（曾观察到 adbd 直接断连）；改用
+   `split -b 100000` 分片 + 设备端 `cat` 合并 + md5 校验（见 `b8000-work/FLASH-RULES.md` §2）。
 7. **`adb remount` 有时会触发重启**，改用 `mount -o rw,remount /system`。
    （2026-11-16 起 /system 只能走 TWRP；这条只作历史。）
 8. **锁屏看起来和黑屏一模一样**（锁屏壁纸是黑的），且锁屏会让 SystemUI 的
@@ -181,8 +183,8 @@ UTF-16 字符串 `"android.ui.Surf..."` —— 这就是铁证。
 测试结束时摄像头确认：应用抽屉正常显示（计算器/日历/时钟/联系人/邮件/文件/图库/音乐/
 搜索/设置等图标齐全），顶部 PointerLocation 坐标条也在正常绘制。
 
-> 注：本轮之前有一次 3 分钟的测试被宿主机 USB 直通掉线打断
-> （`adb devices` 为空、`lsusb` 只剩摄像头），与系统稳定性无关。
+> 注：本轮之前有一次 3 分钟的测试因为主机侧 USB 连接中断而作废
+> （`adb devices` 为空），与系统稳定性无关。
 
 ---
 
@@ -653,7 +655,7 @@ bitmap/横屏/LMK 改动，不是新回归。
 编译（按 KERNEL-FIX 文档，user 模式干净重建）：
 
 ```sh
-cd ~/source/android_kernel_lenovo_b8000-new
+cd $KERNEL
 ./makeMtk -t -o=TARGET_BUILD_VARIANT=user blade10 n k
 # kernel_blade10.bin  d2edd2082b028b6d15b968a378e5c3bd
 ```
@@ -662,10 +664,10 @@ cd ~/source/android_kernel_lenovo_b8000-new
 
 ```sh
 python3 b8000-work/scripts/pack-boot.py <kernel_blade10.bin> \
-        out/target/product/b8000/ramdisk.img /tmp/boot-pvrfix.img
+        out/target/product/b8000/ramdisk.img $WORK/boot-pvrfix.img
 # boot.img 4,722,688 B, md5 ff2dea4aefbced5c16cf3094cccc532c
-adb push /tmp/boot-pvrfix.img /data/local/tmp/
-dd if=/data/local/tmp/boot-pvrfix.img of=/dev/block/mmcblk0 \
+adb push $WORK/boot-pvrfix.img /data/local/tmp/
+dd if=/data/local$WORK/boot-pvrfix.img of=/dev/block/mmcblk0 \
    bs=512 seek=68608 count=9224
 sync
 # 回读 md5 = ff2dea4a...（一致）

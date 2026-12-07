@@ -1,5 +1,7 @@
 # MT6628 蓝牙移植（Android 8.1）
 
+> 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [../../PATHS.md](../../PATHS.md)。
+
 设备：Lenovo YOGA Tablet 10 B8000-F（MT8389/MT6589，combo MT6628）
 最后更新：**2026-11-17**
 
@@ -69,7 +71,7 @@ MT6628
 ## 3. 构建
 
 ```sh
-cd ~/source/android-go
+cd $AOSP
 source build/envsetup.sh
 lunch aosp_b8000-userdebug
 m libbt-vendor android.hardware.bluetooth@1.0-service \
@@ -99,7 +101,7 @@ out/target/product/b8000/system/vendor/bin/hw/android.hardware.bluetooth@1.0-ser
   （AOSP 自带 rc 写的是 `/vendor/bin/hw/...`；这台机 vendor 内容在
   `/system/vendor`，所以用自己的 rc。）
 - `rootdir/b8000-postboot.sh`：首次启动写
-  `persist.bluetooth.bdaddr=00:08:22:9a:aa:fd`（文本，HAL 用）和
+  `persist.bluetooth.bdaddr=<设备BT MAC>`（文本，HAL 用）和
   `/data/BT_Addr`（8 字节，内核驱动用）。
 - `rootdir/b8000-wifi-up.sh`：在 WMT 初始化之后按 `/proc/devices` 里的
   `mtk_stp_BT_chrdev` 建 `/dev/stpbt`（`bluetooth:radio 0660`）。
@@ -130,7 +132,7 @@ adb push manifest.xml /system/vendor/manifest.xml
 adb shell 'chmod 644 /system/vendor/lib/libbt-vendor.so ...; chcon ...'
 
 # 2) BD 地址 / 节点
-adb shell 'setprop persist.bluetooth.bdaddr 00:08:22:9a:aa:fd'
+adb shell 'setprop persist.bluetooth.bdaddr <设备BT MAC>'
 adb shell 'printf "\x00\x08\x22\x9a\xaa\xfd\x00\x00" > /data/BT_Addr'
 
 # 3) 重启（让 init 拉起 b8000_bt_hal；也重新跑 wifi-up 建 /dev/stpbt）
@@ -146,7 +148,7 @@ adb logcat -s bt-vendor-mtk android.hardware.bluetooth@1.0-impl \
 期望日志：
 
 ```
-bt-vendor-mtk: init: bdaddr 00:08:22:9a:aa:fd
+bt-vendor-mtk: init: bdaddr <设备BT MAC>
 bt-vendor-mtk: opened /dev/stpbt fd=NN (try 1)
 ```
 
@@ -159,7 +161,7 @@ bt-vendor-mtk: opened /dev/stpbt fd=NN (try 1)
   `b8000-wifi-up.sh` 还没跑完就点蓝牙，open 会 `-ENODEV`（lib 会重试 2 秒）。
 - 如果 HCI Reset 没有事件返回，说明 BT patch 没下载或芯片还在 WiFi 模式，
   需要看 `/proc/kmsg` 里 `wmt_core`/`mtk_stp_BT` 的日志。
-- BD 地址目前是写死的 `00:08:22:9a:aa:fd`（这块板 WiFi MAC + 1）；换机要改。
+- BD 地址目前是写死的 `<设备BT MAC>`（这块板 WiFi MAC + 1）；换机要改。
 - SCO（耳机麦克风/通话）还需要 MTK 的 PCM/AFE 路由；先验证 A2DP。
 - 验证通过后再把 postboot 的 `bluetooth_on` 默认值改成 1。
 
@@ -418,8 +420,8 @@ default 里 `mtkbt` 先于 `wmt_loader`。
 
 ## 9. WiFi + BT 共存已打通（2026-11-18）
 
-最终验证（冷启动）：WiFi 连上 `192.168.10.224`，`svc bluetooth enable`
-到 `state: ON`，`wlan0` 仍 `LOWER_UP`，`ping 192.168.10.1` 3/3；
+最终验证（冷启动）：WiFi 连上 `<设备IP>`，`svc bluetooth enable`
+到 `state: ON`，`wlan0` 仍 `LOWER_UP`，`ping <设备IP>` 3/3；
 再 `bluetooth disable/enable` 一轮，WiFi 仍正常。`Bluetooth crashed 0 times`。
 
 ### 9.1 最终启动顺序

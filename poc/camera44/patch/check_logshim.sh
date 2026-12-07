@@ -2,7 +2,7 @@
 # 校验影子 liblog（cam44_compat.so）是否覆盖 crash_dump32 需要的全部 liblog 符号。
 # 用法: ./check_logshim.sh <AOSP_ROOT> <cam44_compat.so>
 set -e
-AOSP=${1:-$HOME/source/android-go}
+AOSP=${1:-${ANDROID_BUILD_TOP:?请传入 AOSP 根目录，或先在 AOSP 树里 source build/envsetup.sh}}
 SHIM=${2:-$AOSP/out/target/product/b8000/system/lib/liblog.so}
 NM=$AOSP/prebuilts/gcc/linux-x86/arm/arm-eabi-4.8/bin/arm-eabi-nm
 TMP=$(mktemp -d)

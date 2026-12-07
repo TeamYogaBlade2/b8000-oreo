@@ -1,5 +1,7 @@
 # B8000-F 原厂固件索引（4.2.2 工厂包 / 4.4.2 eMMC dump）
 
+> 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [PATHS.md](PATHS.md)。
+
 设备：Lenovo YOGA Tablet 10 **B8000-F**（`blade10_prc_wifi`，MT8389/MT6589）
 最后更新：**2026-11-17**
 
@@ -12,8 +14,8 @@
 
 | 版本 | 位置 | 形态 | build | 日期 |
 |---|---|---|---|---|
-| **4.2.2** | `~/source/lenovo_b6000-8000_kernel_source/target_bin/` | 完整工厂包（preloader/lk/boot/recovery/system/scatter…） | `B8000_A422_000_085_140402_CN_WIFI`（JDQ39，SDK 17） | 2014-04-02 |
-| **4.4.2** | `/media/sf_BaiduNetdiskDownload/all1`（VirtualBox 共享，主机侧） | **eMMC dump 第一部分**，单个 3.75 GiB 文件 | `B8000_A442_001_024_140911_CN_WIFI`（KOT49H，SDK 19） | 2014-09-11 |
+| **4.2.2** | `$FACTORY/target_bin/` | 完整工厂包（preloader/lk/boot/recovery/system/scatter…） | `B8000_A422_000_085_140402_CN_WIFI`（JDQ39，SDK 17） | 2014-04-02 |
+| **4.4.2** | `$FIRMWARE/all1`（主机侧 dump） | **eMMC dump 第一部分**，单个 3.75 GiB 文件 | `B8000_A442_001_024_140911_CN_WIFI`（KOT49H，SDK 19） | 2014-09-11 |
 
 > 设备实际原厂系统是 **4.4.2**。`target_bin/` 里的 4.2.2 是更早的工厂包，
 > 两者音频 blob **不是同一份**（4.4.2 的 HAL 为 671,632 B，4.2.2 为 536,936 B）。
@@ -25,28 +27,20 @@
 
 ---
 
-## 1. 访问 4.4.2 dump（vboxsf 权限）
+## 1. 访问 4.4.2 dump
 
-`/media/sf_BaiduNetdiskDownload` 是 VirtualBox 共享，属主 `root:vboxsf`、权限 770。
-当前用户 `aa` 不在 `vboxsf` 组时连列目录都会被拒：
+`$FIRMWARE/all1` 是原厂 4.4.2 的 eMMC dump 第一部分，放在主机上任意目录
+（下称 `$FIRMWARE`）。
 
-```sh
-ls -ld /media/sf_BaiduNetdiskDownload         # root vboxsf 770
-ls /media/sf_BaiduNetdiskDownload/all1         # Permission denied
-```
-
-一次性授权（不需要重启/重新登录，之后用 `sg` 读）：
+前提：当前用户对该目录**有读权限**。如果放在需要额外授权的共享目录
+（网络盘、虚拟机共享、其他用户的 home 等），先按主机环境解决权限，
+能 `ls $FIRMWARE/all1` 且能 `dd if=$FIRMWARE/all1` 即可：
 
 ```sh
-sudo usermod -aG vboxsf aa
-sg vboxsf -c 'ls -l /media/sf_BaiduNetdiskDownload/'
+ls -l "$FIRMWARE/all1"
 ```
 
-撤销：
-
-```sh
-sudo gpasswd -d aa vboxsf
-```
+下面所有 `dd` 都要求能读到该文件；写权限不需要。
 
 **只读**：`all1` 是唯一的原厂 4.4.2 证据，任何情况下都不要往里写。
 
@@ -55,7 +49,7 @@ sudo gpasswd -d aa vboxsf
 ## 2. `all1` 的结构与偏移
 
 ```sh
-ls -l /media/sf_BaiduNetdiskDownload/all1
+ls -l $FIRMWARE/all1
 # 4026531840 字节 = 0xF0000000 = 3.75 GiB
 ```
 
@@ -126,49 +120,48 @@ dd if=/dev/block/mmcblk0p5 bs=1M | md5sum                       # 3db6aaf...
 ## 3. 已经提取到文件的分区（2026-11-17）
 
 提取前已核对：本机**没有** 4.4.2 的分区文件。`../device/lenovo/b8000/WIFI.md` 第二部分 §3.2 里记录的
-`/tmp/sys71.img`（当时只为取 `/etc/firmware`）已经不存在；`/tmp/opencode/stock-system.img`
+`$WORK/sys71.img`（当时只为取 `/etc/firmware`）已经不存在；`$WORK/stock-system.img`
 与 `stock44-system.img` 都是 4.2.2（见 §6）。
 
 ### 3.1 本次提取结果
 
 | 文件 | 来源偏移 | 长度 | md5 |
 |---|---:|---:|---|
-| `/tmp/opencode/dump44/system.img` | `0x4700000` | 1,073,741,824 | `3db6aaf836323985622c696ce99a2ea4` |
-| `/tmp/opencode/dump44/boot.img` | `0x2780000` | 6,291,456 | `5bccd01fe54e2aacd430367db27637e1` |
-| `/tmp/opencode/dump44/recovery.img` | `0x2D80000` | 6,291,456 | `539f71f88cf7476e5408934389b32f33` |
+| `$WORK/dump44/system.img` | `0x4700000` | 1,073,741,824 | `3db6aaf836323985622c696ce99a2ea4` |
+| `$WORK/dump44/boot.img` | `0x2780000` | 6,291,456 | `5bccd01fe54e2aacd430367db27637e1` |
+| `$WORK/dump44/recovery.img` | `0x2D80000` | 6,291,456 | `539f71f88cf7476e5408934389b32f33` |
 
 校验：
 
 ```sh
-xxd -l 16 /tmp/opencode/dump44/boot.img       # 414e 4452 4f49 4421 ("ANDROID!")
-debugfs -R "cat /build.prop" /tmp/opencode/dump44/system.img | head
+xxd -l 16 $WORK/dump44/boot.img       # 414e 4452 4f49 4421 ("ANDROID!")
+debugfs -R "cat /build.prop" $WORK/dump44/system.img | head
 ```
 
 ### 3.2 提取命令（可复现）
 
 ```sh
-A=/media/sf_BaiduNetdiskDownload/all1
-mkdir -p /tmp/opencode/dump44
+A=$FIRMWARE/all1
+mkdir -p $WORK/dump44
 
 # system: 0x4700000 = 71 MiB, 1 GiB
-sg vboxsf -c "dd if=$A of=/tmp/opencode/dump44/system.img \
-    bs=1048576 skip=71 count=1024"
+dd if=$A of=$WORK/dump44/system.img \
+    bs=1048576 skip=71 count=1024
 
 # boot: 0x2780000 / 512 = 80896, 6 MiB
-sg vboxsf -c "dd if=$A of=/tmp/opencode/dump44/boot.img \
-    bs=512 skip=80896 count=12288"
+dd if=$A of=$WORK/dump44/boot.img \
+    bs=512 skip=80896 count=12288
 
 # recovery: 0x2D80000 / 512 = 93184, 6 MiB
-sg vboxsf -c "dd if=$A of=/tmp/opencode/dump44/recovery.img \
-    bs=512 skip=93184 count=12288"
+dd if=$A of=$WORK/dump44/recovery.img \
+    bs=512 skip=93184 count=12288
 
-chgrp aa /tmp/opencode/dump44/*.img
-md5sum /tmp/opencode/dump44/*.img
+md5sum $WORK/dump44/*.img
 ```
 
 实测读速约 17 MB/s（1 GiB 用了约 62 s）。
 
-> `/tmp` 重启即清空；需要长期保留时按上面命令重新提取即可。
+> `$WORK` 下的文件重启可能被清空；需要长期保留时按上面命令重新提取即可。
 > 4.4.2 的音频 blob 已另存一份到 `b8000-work/blobs/dump44/`（`blobs/` 为 gitignore）。
 
 ---
@@ -289,12 +282,12 @@ AudioCompensationFilter::Process / SetWorkMode / Start / Stop
 
 | 文件 | 说明 | md5 |
 |---|---|---|
-| `~/source/lenovo_b6000-8000_kernel_source/target_bin/system.img` | 4.2.2 **sparse** 原厂 system | `809c33d67a1e6b3855ea5edc002375c9` |
-| `/tmp/opencode/stock-system.img` | 上述 sparse 经 `simg2img` 转 raw（1 GiB） | `2b727086b1e4a23764171d99a112a480` |
-| `/tmp/opencode/stock44-system.img` | 同上，重复转换 | `2b727086b1e4a23764171d99a112a480` |
-| `/tmp/opencode/dump44/system.img` | **4.4.2** eMMC dump 提取（1 GiB） | `3db6aaf836323985622c696ce99a2ea4` |
+| `$FACTORY/target_bin/system.img` | 4.2.2 **sparse** 原厂 system | `809c33d67a1e6b3855ea5edc002375c9` |
+| `$WORK/stock-system.img` | 上述 sparse 经 `simg2img` 转 raw（1 GiB） | `2b727086b1e4a23764171d99a112a480` |
+| `$WORK/stock44-system.img` | 同上，重复转换 | `2b727086b1e4a23764171d99a112a480` |
+| `$WORK/dump44/system.img` | **4.4.2** eMMC dump 提取（1 GiB） | `3db6aaf836323985622c696ce99a2ea4` |
 | `b8000-artifacts/system-nov4.img` | 我们自己的 **8.1** 构建 | — |
-| `/home/aa/Downloads/stock-recovery-backup.img` | 6 MB bootimg（stock recovery 备份） | — |
+| `$TOOLS/stock-recovery-backup.img` | 6 MB bootimg（stock recovery 备份） | — |
 
 > 文件名里的 `stock44` 是历史命名，内容是 **4.2.2**，不要被名字误导。
 
@@ -304,19 +297,19 @@ AudioCompensationFilter::Process / SetWorkMode / Start / Stop
 
 ```sh
 # 列表与 md5
-sg vboxsf -c 'ls -l /media/sf_BaiduNetdiskDownload/all1'
-md5sum /tmp/opencode/dump44/*.img
+ls -l $FIRMWARE/all1
+md5sum $WORK/dump44/*.img
 
 # boot/recovery 头
-xxd -l 16 /tmp/opencode/dump44/boot.img
-xxd -l 16 /tmp/opencode/dump44/recovery.img
+xxd -l 16 $WORK/dump44/boot.img
+xxd -l 16 $WORK/dump44/recovery.img
 
 # system 版本
-debugfs -R "cat /build.prop" /tmp/opencode/dump44/system.img | head -20
+debugfs -R "cat /build.prop" $WORK/dump44/system.img | head -20
 
 # 从 system.img 里取任意文件（不改镜像）
-debugfs -R "dump -p /lib/libaudio.primary.default.so /tmp/x.so" \
-        /tmp/opencode/dump44/system.img
+debugfs -R "dump -p /lib/libaudio.primary.default.so $WORK/x.so" \
+        $WORK/dump44/system.img
 
 # boot.img 解包（ramdisk 为 gzip+cpio；kernel 前 0xa00 是 MTK 头）
 # 见 §3.2 的 boot/recovery 偏移
@@ -329,7 +322,7 @@ debugfs -R "dump -p /lib/libaudio.primary.default.so /tmp/x.so" \
 1. **不要往 `all1` 写**；它只用于读取。
 2. **不要用 4.4.2 的 boot/system 覆盖 8.1 的移植**——NVRAM/分区布局虽然同源，
    但 boot 里的 3.4.67 内核与 8.1 的 ramdisk 不配套。
-3. 提取出来的 `/tmp/opencode/dump44/*.img` 重启即失效；本文的 md5 与命令就是
+3. 提取出来的 `$WORK/dump44/*.img` 重启即失效；本文的 md5 与命令就是
    “提取记录”，需要时按 §3.2 重建。
 4. `b8000-work/blobs/` 已被 `.gitignore` 排除；大文件不要入库。
 5. 做音频对照时，先确认用的是 `8d49dc02…`（4.4.2），不是 `b99755ea…`（4.2.2）；

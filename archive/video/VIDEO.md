@@ -1,5 +1,6 @@
 # B8000 H.264 硬解（MTK VCODEC / OMX）—— 维护手册与逆向记录（合并版）
 
+> 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [../../PATHS.md](../../PATHS.md)。
 > 最后更新：2026-12-07（§14：shim 只挂 Vdec 导致硬解消失的修复）
 >
 > 2026-12-06 更新：`libui.so` 现在是
@@ -42,7 +43,7 @@ MediaRecorder / MediaCodec (camera 录像)
 ```
 
 `libMtkOmxVenc.so` 必须用和 Vdec/vcodecdrv 同一 ROM 的版本
-（`/tmp/opencode/dump44/system.img`，186020 B，md5 `dd1f1033…`）；
+（`$WORK/dump44/system.img`，186020 B，md5 `dd1f1033…`）；
 2014 年 `lenovo_b6000-8000_kernel_source/target_bin/system.img` 里的
 54 KB 版本 `DpBlitStream` 等 ABI 对不上。编码器不需要给
 ACodec/OMXNodeInstance 打补丁，720p 约 22 fps、`media.codec` 几乎不占 CPU。
@@ -180,7 +181,7 @@ adb shell 'am start -n com.android.gallery3d/com.android.gallery3d.app.MovieActi
 
 ## 1. 4.4 原厂硬解栈
 
-从 `/tmp/opencode/dump44/system.img`（4.4.2 eMMC dump）提取：
+从 `$WORK/dump44/system.img`（4.4.2 eMMC dump）提取：
 
 | 文件 | 大小 | 作用 |
 |---|---:|---|

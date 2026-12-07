@@ -1,5 +1,6 @@
 # 4.4.2 camera HAL bridge PoC（2026-11-25）
 
+> 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [../../PATHS.md](../../PATHS.md)。
 > 后续进展：桥已经实现并部署，相机 App 的预览 / 2560×1920 拍照 / 触控
 > 对焦 / 720p（1280×720）H.264+AAC 硬编码录像可用；Camera2 legacy/CameraX
 > 的预览 + 扫码也已通。当前状态见 `../../CAMERA-PORT.md` §0/§0.1/§0.2/§0.3；
@@ -32,15 +33,15 @@ rc=0
 ## 1. 从原厂镜像提取依赖闭包
 
 ```sh
-A=/media/sf_BaiduNetdiskDownload/all1
-mkdir -p /tmp/opencode/dump44
-dd if=$A of=/tmp/opencode/dump44/system.img bs=1048576 skip=71 count=1024
+A=$FIRMWARE/all1
+mkdir -p $WORK/dump44
+dd if=$A of=$WORK/dump44/system.img bs=1048576 skip=71 count=1024
 # md5 3db6aaf836323985622c696ce99a2ea4
 python3 closure.py
 ```
 
 `closure.py` 从 `system.img` 按 `DT_NEEDED` 递归抽出 62 个 4.4 库到
-`/tmp/opencode/cam44lib`（约 18 MB），包括：
+`$WORK/cam44lib`（约 18 MB），包括：
 
 ```
 camera.default.so  libcam_platform.so  libcam.device1.so
@@ -123,10 +124,10 @@ $NDC/bin/arm-linux-androideabi-gcc -fPIE -pie -O2 -nostdinc -nostdlib \
 
 ```sh
 # 打包 62 个库 + 3 个 stub/probe（约 6.4 MB gzip）
-tar czf cam44.tgz -C /tmp/opencode cam44lib
+tar czf cam44.tgz -C $WORK cam44lib
 
 # Android 运行时走网络 adb（TWRP 没有）
-adb -s <ip>:5555 push cam44.tgz /data/local/tmp/
+adb -s <设备IP>:5555 push cam44.tgz /data/local/tmp/
 su 0 sh -c 'cd /data && rm -rf cam44 cam44lib &&
              tar xzf /data/local/tmp/cam44.tgz && mv cam44lib cam44'
 su 0 sh -c 'cp /data/local/tmp/camera44_probe /data/cam44/ &&

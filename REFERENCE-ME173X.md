@@ -1,5 +1,7 @@
 # ME173X / MT6589 reference notes for the B8000 PowerVR port
 
+> 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [PATHS.md](PATHS.md)。
+
 Scope: public reference material only (no device interaction). All claims carry a
 source. "Verified" = the quoted text was read in the named file/URL; anything
 derived by reasoning is labelled **inferred**.
@@ -8,12 +10,12 @@ Local hosts used for the analysis:
 
 | What | Location |
 |---|---|
-| ME173X device tree `asus_mm` (LineageOS 14.1) | `/tmp/opencode/me173x` (git clone, HEAD `09e51c2`, 2022-06-29) |
-| ME173X device tree `asus` (older branch) | `/tmp/opencode/me173x_asus` (files fetched from GitHub) |
-| CM 14.1 frameworks/native | `/tmp/opencode/dl/android_frameworks_native-cm-14.1` (codeload tarball) |
-| CM 13.0 frameworks/native | `/tmp/opencode/dl/android_frameworks_native-cm-13.0` |
-| CM 14.1 build/ | `/tmp/opencode/dl/android_build-cm-14.1` |
-| Our 8.1 tree | `/home/aa/source/android-go` |
+| ME173X device tree `asus_mm` (LineageOS 14.1) | `$WORK/me173x` (git clone, HEAD `09e51c2`, 2022-06-29) |
+| ME173X device tree `asus` (older branch) | `$WORK/me173x_asus` (files fetched from GitHub) |
+| CM 14.1 frameworks/native | `$WORK/dl/android_frameworks_native-cm-14.1` (codeload tarball) |
+| CM 13.0 frameworks/native | `$WORK/dl/android_frameworks_native-cm-13.0` |
+| CM 14.1 build/ | `$WORK/dl/android_build-cm-14.1` |
+| Our 8.1 tree | `$AOSP` |
 
 Network note: `raw.githubusercontent.com` and `github.com/…/git` are blocked here
 (clone fails with "Connection reset"), the REST API was rate-limited during this
@@ -91,7 +93,7 @@ void GraphicBuffer::free_handle()
 CM 13.0 is byte-identical apart from line numbers (`Android.mk:59-60`,
 `GraphicBuffer.cpp:116`), so the 6.0 and 7.1 behaviour is the same.
 
-AOSP 8.1, our tree (`/home/aa/source/android-go/frameworks/native/libs/ui/GraphicBuffer.cpp:103`):
+AOSP 8.1, our tree (`$AOSP/frameworks/native/libs/ui/GraphicBuffer.cpp:103`):
 
 ```cpp
 void GraphicBuffer::free_handle()
@@ -147,9 +149,9 @@ ME173X files (branch `asus_mm`, which is the LineageOS 14.1 tree —
 `cm.mk` sets `PRODUCT_NAME := lineage_me173x`, `PRODUCT_OTA` asserts include
 `lineage_me173x`; `asus` is the older branch, see 2.3):
 `https://github.com/dragonpt/android_device_asus_me173x/blob/asus_mm/<path>`
-(local copy `/tmp/opencode/me173x`).
+(local copy `$WORK/me173x`).
 
-Our tree: `/home/aa/source/android-go/device/lenovo/b8000/{BoardConfig.mk,device.mk}`.
+Our tree: `$AOSP/device/lenovo/b8000/{BoardConfig.mk,device.mk}`.
 
 ### 2.1 Table
 
@@ -254,7 +256,7 @@ ME173X kernel branch `asus_n`
   `PVRVERSION_MAJ 1`, `PVRVERSION_MIN 9`, `PVRVERSION_BUILD 2564405`,
   `PVRVERSION_STRING "SGX_DDK_Android sgxddk 19 1.9@2564405"`.
 
-Ours (`/home/aa/source/android_kernel_lenovo_b8000-new/mediatek/platform/mt6589/kernel/drivers/gpu/pvr/include4/pvrversion.h:51-66`):
+Ours (`$KERNEL/mediatek/platform/mt6589/kernel/drivers/gpu/pvr/include4/pvrversion.h:51-66`):
 
 * `PVRVERSION_MAJ 1`, `PVRVERSION_MIN 12`, `PVRVERSION_BUILD 2824438`,
   `PVRVERSION_STRING "SGX_DDK_Android sgxddk 1.12@2824438"`.
@@ -262,7 +264,7 @@ Ours (`/home/aa/source/android_kernel_lenovo_b8000-new/mediatek/platform/mt6589/
 **They are different DDK generations (1.9 vs 1.12)** on the same GPU
 (SGX544MP) and same kernel base layout. The ME173X tree compensates by shipping a
 prebuilt `pvrsrvkm.ko` built from *its* kernel, and its userspace blobs
-(`/tmp/opencode/me173x_extract/vendor_lib/libsrv_um.so`, etc.) are from the same
+(`$WORK/me173x_extract/vendor_lib/libsrv_um.so`, etc.) are from the same
 1.9 generation. This means:
 
 * Their kernel cannot be used to satisfy our userspace blobs (build numbers and
@@ -279,7 +281,7 @@ describes patching (2701748 → 2824438).
 
 ### 3.2 How ME173X injects `pvrsrvkm.ko` and runs `SrvInit`
 
-All verified from `/tmp/opencode/me173x` (`asus_mm` branch).
+All verified from `$WORK/me173x` (`asus_mm` branch).
 
 1. **Module packaging** — `device_me173x.mk:46` copies a prebuilt module:
    ```make

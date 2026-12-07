@@ -1,5 +1,7 @@
 # 窗口路径诊断探针 —— 操作手册
 
+> 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [../../PATHS.md](../../PATHS.md)。
+
 目标：拿到 `Surface::dequeueBuffer` **第一次失败的真实返回码**，以及是**哪个 consumer** 的 surface。
 这是目前窗口路径唯一缺的数据（见 `PORTING-MATRIX.md` §2）。
 
@@ -10,7 +12,7 @@
 ## 0. 前提检查（都别跳过）
 
 ```sh
-cd ~/source/android-go
+cd $AOSP
 pgrep -af 'ninja|soong_ui' && echo "有构建在跑，先等它结束"
 git -C . status --short frameworks/native/libs/gui/Surface.cpp   # 必须是干净的
 adb devices                                                       # 设备在线
@@ -21,7 +23,7 @@ adb devices                                                       # 设备在线
 ## 1. 打补丁
 
 ```sh
-cd ~/source/android-go
+cd $AOSP
 git apply --check b8000-work/patches/0001-libgui-dequeue-probe.patch \
   && git apply b8000-work/patches/0001-libgui-dequeue-probe.patch && echo APPLIED
 ```
@@ -29,7 +31,7 @@ git apply --check b8000-work/patches/0001-libgui-dequeue-probe.patch \
 ## 2. 编译
 
 ```sh
-cd ~/source/android-go
+cd $AOSP
 source env.sh 2>/dev/null
 m libgui            # 只重编 libgui，几十秒
 ls -l out/target/product/b8000/system/lib/libgui.so
@@ -78,7 +80,7 @@ adb logcat -d -b all | grep -E 'B8000 DEQUEUE|IMGSRV|Fatal signal' | tail -60
 ```sh
 adb shell 'cp /system/lib/libgui.so.bak /system/lib/libgui.so; \
            sync; stop surfaceflinger; start surfaceflinger'
-cd ~/source/android-go && git checkout -- frameworks/native/libs/gui/Surface.cpp
+cd $AOSP && git checkout -- frameworks/native/libs/gui/Surface.cpp
 ```
 
 ## 7. 记录

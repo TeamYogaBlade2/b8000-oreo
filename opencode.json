@@ -11,9 +11,8 @@
           "mcp"
         ],
         "environment": {
-          "GHIDRA_INSTALL_DIR": "/home/aa/Downloads/ghidra_12.1.4_PUBLIC",
-          "JAVA_HOME": "/home/aa/Downloads/ghidra_12.1.4_PUBLIC/jdk-25.0.5+8",
-          "PATH": "/home/aa/Downloads/ghidra_12.1.4_PUBLIC/jdk-25.0.5+8/bin:/home/aa/.local/bin:/home/aa/.local/opt/node-v22.23.3-linux-x64/bin:/home/aa/.opencode/bin:/home/aa/.claude-code-router/bin:/home/aa/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/home/aa/.dotnet/tools"
+          "GHIDRA_INSTALL_DIR": "{env:GHIDRA_INSTALL_DIR}",
+          "JAVA_HOME": "{env:JAVA_HOME}"
         },
         "timeout": {
           "startup": 60000,

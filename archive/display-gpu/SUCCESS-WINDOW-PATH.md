@@ -1,3 +1,4 @@
+> 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [../../PATHS.md](../../PATHS.md)。
 > ## ⚠ 排查铁律（用户明确要求，务必遵守）
 >
 > 1. **亮度不是问题。** 即使亮度为 0，屏幕依然清晰可见。严禁把「黑屏 / 看不清」归因于亮度、背光、`screen_brightness` 或 `lcd-backlight`。
@@ -288,14 +289,14 @@ initCompleteSignal.countDown();   // 只有走完全程才会执行
 
 ### 附带教训
 
-- `adb push` 在这台机器上 **>1MB 就会把 adbd 打死**（`failed to read copy response`）。
-  传大文件必须切成 200KB 分片：`split -b 200000` → 逐片 push → 设备上 `cat c* > file`。
-  一次 `adb push` 到 /system 失败时把 `services.jar` 弄没了（0 字节后消失），
-  靠 javalib.jar 分片恢复。
-- `m services` 的 dexpreopt 在这台宿主上过不去
-  （`Failed to mmap at expected address ... instead of 0x7039b000`，setarch -R 也无效）。
-  绕过办法：直接构建 `out/target/common/obj/JAVA_LIBRARIES/services_intermediates/javalib.jar`，
-  推到 `/system/framework/services.jar`，删掉旧 `oat/arm/services.odex`，让它 JIT 运行。
+- `adb push` 传大文件可能被截断（曾观察到稍大一点就 `failed to read copy response`）。
+  稳妥做法：切片（如 `split -b 200000`）→ 逐片 push → 设备上 `cat c* > file`，
+  最后校验 md5（见 `b8000-work/FLASH-RULES.md` §2）。一次 push 失败还会把
+  `/system/framework/services.jar` 弄成 0 字节，靠分片才恢复。
+- `m services` 的 dexpreopt 在部分宿主内核上会因 mmap 地址失败
+  （`Failed to mmap at expected address ...`，`setarch -R` 也无效）。
+  根因和修法见 `AGENTS.md` 的「主机侧 dexpreopt」条目（`mem_map.cc` 强制
+  `MAP_FIXED` + `ANDROID_DATA` 指向可写目录）。
 
 ## 八、更正：fb0 不能用来判断原厂 HWC 是否在显示
 
@@ -1159,7 +1160,7 @@ alloc_device_t::free 这三条路径中的任何一条。
 之前的 backtrace 全是坏的，原因是没加载符号。加上：
 
 ```
-set sysroot /home/aa/source/android-go/out/target/product/b8000/symbols
+set sysroot $AOSP/out/target/product/b8000/symbols
 set solib-search-path .../symbols/system/lib
 sharedlibrary
 ```

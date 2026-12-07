@@ -1,11 +1,14 @@
 import os, subprocess, re, shutil, sys
 
-IMG='/tmp/opencode/dump44/system.img'
-OUT='/tmp/opencode/cam44lib'
+# 工作目录：可用 WORK 环境变量指定，默认当前目录。
+# 需要 dump44/system.img（4.4 原厂镜像）和 camera44/camera.default.so。
+WORK = os.environ.get('WORK', os.getcwd())
+IMG = os.path.join(WORK, 'dump44', 'system.img')
+OUT = os.path.join(WORK, 'cam44lib')
 os.makedirs(OUT, exist_ok=True)
 SKIP={'libc.so','libm.so','libdl.so','liblog.so','libstdc++.so'}
 # seeds
-shutil.copy('/tmp/opencode/camera44/camera.default.so', OUT+'/camera.default.so')
+shutil.copy(os.path.join(WORK, 'camera44', 'camera.default.so'), OUT+'/camera.default.so')
 if not os.path.exists(OUT+'/libcam_platform.so'):
     subprocess.run(['debugfs','-R',f'dump /lib/libcam_platform.so {OUT}/libcam_platform.so',IMG],
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

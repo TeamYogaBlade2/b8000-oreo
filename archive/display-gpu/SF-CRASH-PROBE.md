@@ -1,5 +1,7 @@
 # SurfaceFlinger 崩溃探针（libcrashpc）
 
+> 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [../../PATHS.md](../../PATHS.md)。
+
 设备：Lenovo YOGA Tablet 10 B8000-F（blade10，MT8389/MT6589）
 最后更新：**2026-11-17**
 
@@ -59,8 +61,8 @@ clean 版 = `shim/crashpc.c` **去掉文件末尾的 `B8000DEL` interposer 段**
 （保留到 `sigaction()` 安装完成为止；该段会误杀 SF）。当前装机版就是这么裁的。
 
 ```sh
-GCC=~/source/android-go/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9/bin/arm-linux-androideabi-gcc
-SYS=~/source/android-go/prebuilts/ndk/r11/platforms/android-21/arch-arm
+GCC=$AOSP/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9/bin/arm-linux-androideabi-gcc
+SYS=$AOSP/prebuilts/ndk/r11/platforms/android-21/arch-arm
 $GCC --sysroot=$SYS -std=gnu99 -march=armv7-a -mfloat-abi=softfp \
      -mfpu=vfpv3-d16 -shared -fPIC -O2 -g \
      -o libcrashpc.so crashpc_clean.c -llog -ldl

@@ -1,5 +1,6 @@
 # 4.4 时代 PVR 用户态 blob → Android 8.1：兼容性对照与下一步
 
+> 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [PATHS.md](PATHS.md)。
 > **历史分析（2026-11-06）**：本文是 GPU 打通前的中间记录。GPU 后来已经
 > 正常工作（SurfaceFlinger 报 PowerVR SGX 544MP，见
 > `archive/display-gpu/STATUS-PVR-8.1.md`）；文末的「下一步」是当时的
@@ -15,8 +16,8 @@
 
 ### 1.1 `ANativeWindow`（4.4 ↔ 8.1）
 
-按 `~/source/twrp-4.4/system/core/include/system/window.h` 与
-`~/source/android-go/frameworks/native/libs/nativewindow/include/system/window.h` 逐字段计算：
+按 `$TWRP44/system/core/include/system/window.h` 与
+`$AOSP/frameworks/native/libs/nativewindow/include/system/window.h` 逐字段计算：
 
 | 字段 | 偏移 | 4.4 | 8.1 |
 |---|---|---|---|

@@ -1,5 +1,6 @@
 # B8000 后置摄像头移植（HAL1 桥）—— 维护手册与历史记录
 
+> 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [PATHS.md](PATHS.md)。
 > 最后更新：2026-12-06
 >
 > **当前状态：相机已可用（预览 / 拍照 / 对焦 / 录像 / 第三方扫码）。**
@@ -165,8 +166,8 @@
   `packages/apps/LegacyCamera`。本机 `make LegacyCamera` 在 host `dex2oat`
   阶段会 core dump（`art::GetAndroidDir`/`PruneDalvikCache`），所以流程是：
   `make LegacyCamera` 生成 `classes.dex` + `package.apk.unsigned` → 手动
-  把 dex zip 进 APK → zipalign → jarsigner（testkey.p12）→ 网络 adb
-  `install -r`（USB adb 流式安装会掉线）。
+  把 dex zip 进 APK → zipalign → jarsigner（testkey.p12）→ `adb install -r`。
+  大包安装建议走网络 adb：USB adb 流式安装大 APK 可能中途断开。
 
 **帧内存（A/B 双池）：**
 
@@ -188,7 +189,7 @@
 
 **硬件编码器（2026-12-04，已打通）：**
 
-- 4.4 原厂 ROM（`/tmp/opencode/dump44/system.img`，2020 版，和当前设备
+- 4.4 原厂 ROM（`$WORK/dump44/system.img`，2020 版，和当前设备
   的 Vdec/vcodecdrv blob 同一 ROM）里有 `libMtkOmxVenc.so`（186020 B，
   md5 `dd1f1033…`）和它需要的 `libstagefright_memutil.so`；两个文件已
   备份到 `b8000-work/backups/omx44/`。解码器移植
@@ -1100,10 +1101,10 @@ VCM 供电或 I2C 访问时序的因素（预览 buffer/ION/m4u 分配方式）�
 模块编译（用内核自己的 4.7 工具链 + 已准备好的 KERNEL_OBJ）：
 
 ```sh
-make -C ~/source/android_kernel_lenovo_b8000-new/kernel \
+make -C $KERNEL/kernel \
      M=$PWD/poc/camera44/lens_mod \
-     O=~/source/android_kernel_lenovo_b8000-new/out/target/product/blade10/obj/KERNEL_OBJ \
-     ARCH=arm CROSS_COMPILE=~/source/android_kernel_lenovo_b8000-new/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.7/bin/arm-linux-androideabi- \
+     O=$KERNEL/out/target/product/blade10/obj/KERNEL_OBJ \
+     ARCH=arm CROSS_COMPILE=$KERNEL/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.7/bin/arm-linux-androideabi- \
      TARGET_PRODUCT=blade10 PROJECT=blade10 modules
 ```
 
@@ -1141,7 +1142,7 @@ found 0x36 (A5142 sensor)
 
 ### 10.4 事实三：原厂 4.4 内核的写格式和源码树**不一样**
 
-把 `/tmp/opencode/dump44/boot44.img` 的 XZ 内核解出来（`0x4534` 起），
+把 `$WORK/dump44/boot44.img` 的 XZ 内核解出来（`0x4534` 起），
 反汇编 `FM50AF` 的写函数（`0xc0463c64`）：
 
 ```asm
@@ -1230,7 +1231,7 @@ bl   i2c_master_send
 
 #### 10.8.3 原厂 4.4 的 `kdCISModulePowerOn`（反汇编，`kernel44.raw`）
 
-`/tmp/opencode/dump44/boot44.img` 从 `0x4534` 起是 XZ 压缩的内核，解出来 10 MB，
+`$WORK/dump44/boot44.img` 从 `0x4534` 起是 XZ 压缩的内核，解出来 10 MB，
 装载基址 `0xc0008000`。`kdCISModulePowerOn` 在 `0xc04568xx`，其中 hwPowerOn 的调用：
 
 ```
@@ -1428,7 +1429,7 @@ bl   i2c_master_send
 
 本节全部来自**原厂 4.4 blob 的静态反汇编**（未改一行代码），并用现有 8.1 桥
 实机跑日志做了对照。用的库：
-`/tmp/opencode/cam44lib/libfeatureio.so`（AF 管理层，带完整动态符号）、
+`$WORK/cam44lib/libfeatureio.so`（AF 管理层，带完整动态符号）、
 `lib3a.so`（AF 算法）、`libcameracustom.so`（客户定制）、
 `libcam.paramsmgr.so`（参数映射）。
 反汇编工具：`prebuilts/gcc/.../arm-linux-androideabi-objdump -d --demangle`
@@ -1472,7 +1473,7 @@ focus-mode 序号映射成内部 `LIB3A_AF_MODE_T`（1..8）：
 证据：0x3ceb6 的 TBB 表（字节 `04 10 06 08 0a 0c 0e`）+ 0x3ceda..0x3ced6
 的 `movs r0,#1/2/3/4/5/6/8`。外部序号的顺序与原厂相机 App 里
 `focus-mode-values=auto,continuous-picture,continuous-video,macro,infinity,manual,fullscan`
-一致（该串来自 `/tmp/opencode/CameraGalleryLite.apk` 的 classes.dex）。
+一致（该串来自 `$WORK/CameraGalleryLite.apk` 的 classes.dex）。
 
 内部 mode 在 `AfAlgo::handleAF`（0x1e5e9）里再分派一次（TBB @0x1ea0e，
 表字节 `04 16 1a 04 22 22 25 28`），vtable 基址 0x33b70、对象 vptr=0x33b78：
@@ -1594,7 +1595,7 @@ trigger 送进算法。
 
 ## 13. 原厂相机 App 的 AF 流程（classes.dex 静态逆向，2026-12-02）
 
-对象：`/tmp/opencode/CameraGalleryLite.apk`（原厂 4.4 `com.android.gallery3d`）。
+对象：`$WORK/CameraGalleryLite.apk`（原厂 4.4 `com.android.gallery3d`）。
 工具：AOSP `out/host/linux-x86/bin/dexdump -d`（JADX 不可用），按
 `com.android.camera.*` 的类/方法逐条看 Dalvik。
 
@@ -1667,8 +1668,8 @@ doSnap():
 ## 14. 4.4 内核 FM50AF 的静态对照（修正 §10.8.4 / §10.8.6）
 
 用两份 4.4 内核做对照：
-`/tmp/opencode/stock_vmlinux.elf`（3.4.5，带符号）和
-`/tmp/opencode/kernel44.raw`（3.4.67，装载基址 0xc0008000，出货 4.4 boot）。
+`$WORK/stock_vmlinux.elf`（3.4.5，带符号）和
+`$WORK/kernel44.raw`（3.4.67，装载基址 0xc0008000，出货 4.4 boot）。
 
 ### 14.1 i2c 地址：board info 必须写 0x18，不能写 0x0c
 

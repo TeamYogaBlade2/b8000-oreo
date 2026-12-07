@@ -1,5 +1,7 @@
 # 4.4.2 相机 HAL blob 逆向结论 + 最小化补丁
 
+> 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [../../../PATHS.md](../../../PATHS.md)。
+
 目标：尽量**只打 blob 补丁**，减少运行期 hack（环境变量、私有 liblog、
 AOSP 侧改动）。分析对象是原厂 4.4.2 `system.img` 里的
 `camera.default.so`（`sha256 5bdf4ff0b17d232cb1333c2a4ee16e184a51bc829dd58900920cb08e2c4b1dbc`）
@@ -124,7 +126,7 @@ Camera2 legacy/CameraX 的预览 + 扫码可用，见 `../../../CAMERA-PORT.md` 
 
 ## 6. 证据
 
-- 目标：`/tmp/opencode/camera44/camera.default.so`，
+- 目标：`$WORK/camera44/camera.default.so`，
   sha256 `5bdf4ff0…1dbc`，Ghidra 12.1.4。
 - `list_strings` 证据 `ev_201ad68f72f47fe066d6e554c6ca4e4254a627e98808ac0919c228b01883af0a`
 - `determineOpenDeviceVersionLocked` 伪代码 `ev_55742988350676c89b2ee4ca4e19aa8d6e211b242599ae1faeb3433179d57cc0`

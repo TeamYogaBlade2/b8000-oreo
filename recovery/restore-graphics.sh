@@ -2,7 +2,7 @@
 # B8000: restore the graphics stack to the pre-experiment baseline.
 # Run inside TWRP (adbd is root there) or any root adb shell.
 #
-# Requires these files pushed to /tmp/restore/ first:
+# Requires these files pushed to /tmp/restore/ first (设备侧 /tmp，TWRP 的 tmpfs，不是主机路径):
 #   libEGL.so                    -> /system/lib/libEGL.so
 #   hwcomposer.mt6589.so         -> /system/vendor/lib/hw/hwcomposer.mt6589.so
 #   libEGL_swiftshader.so        -> /system/vendor/lib/egl/

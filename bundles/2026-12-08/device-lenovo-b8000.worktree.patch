@@ -1,0 +1,403 @@
+diff --git a/SENSOR.md b/SENSOR.md
+index 9064816..3a722fe 100644
+--- a/SENSOR.md
++++ b/SENSOR.md
+@@ -457,12 +457,12 @@ boot.img md5 `26d1213758a78697c4e952dd2ff4f3ba`。
+ 
+ - 只改了内核，boot.img 通过 TWRP 写入
+   `mmcblk0` 偏移 `0x2180000`（`seek=68608`）；
+-- 本机 adb 的 `push`/`pull` 会静默截断大文件（4.7 MB 的 boot.img
+-  只剩几 KB）。可靠做法：把镜像切成 128 KB 块，用
+-  `adb shell 'cat > /data/local/tmp/xxx' < 块` 逐块写入并逐块校验
+-  md5，最后在设备上 `cat` 合并；
+-- MTP（`jmtpfs`）在 Android 侧有时 `PTP_ERROR_IO`，TWRP 侧更可靠；
+-- 手动 `adb root` 在这台机器上可能让 adbd 起不来，需要重启设备。
++- `adb push`/`pull` 传大文件可能被静默截断（曾见 4.7 MB 的 boot.img
++  只剩几 KB）。可靠做法：把镜像切成小块（如 128 KB），逐块推送并逐块
++  校验 md5，最后在设备上 `cat` 合并（见 `b8000-work/FLASH-RULES.md` §2）；
++- MTP（`jmtpfs`）在 Android 侧有时报 `PTP_ERROR_IO`，TWRP 侧更可靠，
++  但不论走哪条通道，落盘后都要校验 md5；
++- 手动 `adb root` 后 adbd 可能起不来，需要重启设备。
+ 
+ ## 8. 自动亮度（2026-11-25）
+ 
+diff --git a/STORAGE.md b/STORAGE.md
+index 985d31e..a1df8c1 100644
+--- a/STORAGE.md
++++ b/STORAGE.md
+@@ -11,7 +11,7 @@
+ | 存储 | 状态 | 挂载点 |
+ |---|---|---|
+ | 内置 emulated | ✅ | `/storage/emulated/0` |
+-| 外置 microSD | ✅ | `/storage/<UUID>`（例 `F608-9889`） |
++| 外置 microSD | ✅ | `/storage/<卷标>` |
+ | USB OTG HID | ✅ 键盘/鼠标可用（2026-12-06） | — |
+ | USB OTG U 盘（FAT32/GPT） | ✅ 可用（2026-12-06）；GPT + `mt_usb` fstab | `/storage/<UUID>` |
+ | USB OTG U 盘（exFAT） | ❌ 内核无 exFAT 驱动 | — |
+@@ -20,13 +20,13 @@
+ 
+ ```
+ sm list-volumes all
+-public:179,96 mounted F608-9889
++public:179,96 mounted <卷标>
+ 
+ ls /storage
+-F608-9889  emulated  self
++<卷标>  emulated  self
+ 
+-mount | grep F608
+-/dev/fuse on /storage/F608-9889 type fuse ...
++mount | grep <卷标>
++/dev/fuse on /storage/<卷标> type fuse ...
+ ```
+ 
+ 最终 `system.img`：md5 `95155bb5d7242029fdcdb5756b8096a7`
+@@ -36,7 +36,7 @@ mount | grep F608
+ 读写：
+ 
+ ```sh
+-echo hello > /storage/F608-9889/test.txt && sync
++echo hello > /storage/<卷标>/test.txt && sync
+ ```
+ 
+ ## 2. 为什么 TWRP 能用、Android 不行
+@@ -97,7 +97,7 @@ fstab 在 **ramdisk** 里，vold 在 **system** 里：
+ # 1) ramdisk + boot.img
+ m out/target/product/b8000/ramdisk.img -j8 WITH_DEXPREOPT=false
+ python3 b8000-work/scripts/pack-boot.py <kernel_blade10.bin> \
+-        out/target/product/b8000/ramdisk.img /tmp/boot.img
++        out/target/product/b8000/ramdisk.img $WORK/boot.img
+ 
+ # 2) system（含 vold）
+ m systemimage -j8 WITH_DEXPREOPT=false
+@@ -106,7 +106,7 @@ m systemimage -j8 WITH_DEXPREOPT=false
+ boot 分区写入（偏移与 WIFI.md 相同）：
+ 
+ ```sh
+-dd if=/tmp/boot.img of=/dev/block/mmcblk0 bs=512 seek=68608 count=<img/512>
++dd if=$WORK/boot.img of=/dev/block/mmcblk0 bs=512 seek=68608 count=<img/512>
+ sync
+ ```
+ 
+@@ -118,7 +118,7 @@ sync
+ sm list-volumes all
+ ls -l /storage
+ mount | grep -E "media_rw|/storage"
+-dumpsys mount | grep -A5 F608
++dumpsys mount | grep -A5 <卷标>
+ ```
+ 
+ ## 6. USB OTG（已完成：HID + FAT32/GPT U 盘；exFAT 不支持）
+diff --git a/WIFI.md b/WIFI.md
+index e98279a..8e33e18 100644
+--- a/WIFI.md
++++ b/WIFI.md
+@@ -1,5 +1,7 @@
+ # B8000 / MT6628 WiFi —— 维护手册与移植历史（合并版）
+ 
++> 本文中的 `$AOSP`/`$WORK`/`$FIRMWARE` 等变量含义见
++> [b8000-work/PATHS.md](../../../b8000-work/PATHS.md)。
+ > 最后更新：2026-12-01
+ >
+ > 本文由原 `device/lenovo/b8000/WIFI.md`（维护手册）与
+@@ -43,7 +45,7 @@
+ **WiFi + BT 共存**：以上顺序是关键——BT patch 必须先下、wlan 后初始化，
+ 最后再给 `/dev/wmtWifi` 写 1。反过来（wlan 先枚举、BT patch 后下）会把
+ SDIO 打死（`msdc3 CMD52 -110`），WiFi 再也回不来。实测冷启动后
+-`state: ON` + `ping 192.168.10.1` 0% 丢包，BT off/on 一轮 WiFi 仍正常。
++`state: ON` + `ping <IP>` 0% 丢包，BT off/on 一轮 WiFi 仍正常。
+ 详见 `../../../b8000-work/archive/bluetooth/BLUETOOTH-PORT.md` §9。
+ 
+ ## 3. 镜像里必须自带的东西
+@@ -90,7 +92,7 @@ SDIO 打死（`msdc3 CMD52 -110`），WiFi 再也回不来。实测冷启动后
+ ```sh
+ source env.sh && source build/envsetup.sh
+ lunch aosp_b8000-userdebug
+-export ANDROID_DATA=/tmp/opencode/android-data
++export ANDROID_DATA=$WORK/android-data
+ m systemimage -j8
+ ```
+ 
+@@ -105,22 +107,27 @@ m systemimage -j8
+ ## 6. 刷机
+ 
+ **设备侧 adb 本身是正常的**（`adb shell`、`adb pull`、`adb reboot` 都能用）。
+-受限的是 **主机 → 设备** 的传输：本机 VirtualBox USB 直通下
+-`adb push`（以及此前的 fastboot 传输）会中途断开；这是宿主环境限制，
+-本次不修。传大文件改走 **adb over WiFi**（或 microSD 中转）：
++受限的是 **主机 → 设备** 的传输：USB `adb push` 传大文件可能中途断开
++（取决于 USB 控制器与虚拟化/直通环境）。传大文件建议走 **adb over WiFi**
++或 MTP，并且**推完必须校验 md5**（见 `b8000-work/FLASH-RULES.md` §2）：
+ 
+ ```sh
+ adb tcpip 5555
+-adb connect <device-ip>:5555
+-adb -s <device-ip>:5555 push system.img /data/local/tmp/system.img
++adb connect <设备IP>:5555
++adb -s <设备IP>:5555 push system.img /data/local/tmp/system.img
++adb -s <设备IP>:5555 shell md5sum /data/local/tmp/system.img   # 必须等于主机 md5
+ ```
+ 
+-在设备的 rootcmd 通道（`/system/etc/b8000-rootcmd.sh`）里执行：
++> 下面这段是**历史记录**：当时在 Android 运行时直接写 p5。现在这样做
++> 会破坏正在使用的 `/system`，已被 `b8000-work/FLASH-RULES.md` §1 明令禁止；
++> 正确做法是进 TWRP 再 `dd`。
++
++在设备的 rootcmd 通道（`/system/etc/b8000-rootcmd.sh`）里执行（**历史做法**）：
+ 
+ ```sh
+ dd if=/data/local/tmp/system.img of=/dev/block/mmcblk0p5 bs=1048576 count=1024
+ sync
+-md5sum /dev/block/mmcblk0p5     # 应等于源镜像 md5
++dd if=/dev/block/mmcblk0p5 bs=1048576 count=1024 2>/dev/null | md5sum   # 应等于源镜像 md5
+ ```
+ 
+ `dd` 完成后直接 `adb reboot`。此时运行中的 `/system` 已与磁盘不一致，
+@@ -149,9 +156,9 @@ dumpsys wifi | grep -E "mWifiInfo|mLastSignalLevel"
+ 实测（2026-11-14，最终镜像）：
+ 
+ ```
+-wlan0: 00:08:22:20:e7:fd
++wlan0: <MAC>
+ Wi-Fi is enabled
+-wpa_state=COMPLETED  ssid=9343  ip=192.168.10.x/24
++wpa_state=COMPLETED  ssid=<SSID>  ip=<IP>/24
+ ping www.baidu.com: 0% loss
+ everValidated{true}  lastValidated{true}
+ ```
+@@ -214,13 +221,17 @@ if (!tx_bitrate_attr.GetAttributeValue(NL80211_RATE_INFO_BITRATE32, &tx_bitrate)
+ 
+ - **NVRAM / MAC**：`/data/nvram/APCFG/APRDEB/WIFI` 首次开机由
+   `b8000-wifi-mac.sh` 用 **eMMC CID 的 md5 前 6 位**派生 MAC 生成
+-  （10 字节：4 字节版本 + 6 字节 MAC，本机 `00:08:22:77:bd:18`）。
++  （10 字节：4 字节版本 + 6 字节 MAC，本机派生值形如 `<MAC>`）。
+   驱动从 offset 4 读 MAC，所以跨重启固定；不同设备的 CID 不同，
+   MAC 也不同，不会多设备冲突。CID 不可用时退回 `/dev/urandom`。
+   文件故意保持 10 字节，不触发 512 字节 NVRAM 的完整加载
+   （国家码/TX power/信道表继续用驱动默认值）。
+   首次开机后 WMT 会打印 `nvram len(10) too short`，属预期：它回退到
+   默认 crystal trim，和没有 NVRAM 时行为一致。
++- **蓝牙 BD 地址**：`b8000-postboot.sh` 不写死地址，默认取 `wlan0` MAC
++  末字节 +1（本板 BT 地址 = WiFi MAC + 1），也支持用
++  `persist.b8000.btaddr` 显式覆盖；结果同时写 `persist.bluetooth.bdaddr`
++  和 `/data/BT_Addr`（8 字节）。
+ - `/proc/net/wireless` 的 quality 恒为 0（MTK 驱动没填），
+   框架用的是 nl80211 station info，不影响信号格。
+ - B8000-F 是 WiFi-only 机型；2026-11-25 起蜂窝栈已从设备树移除，状态栏不再有蜂窝图标（见 `b8000-work/DEVICE-NOTES.md` §8）。
+@@ -357,7 +368,7 @@ setcap_wifi /system/vendor/bin/hw/android.hardware.wifi@1.0-service
+ ```
+ 
+ 实测（2026-12-01）：补回后重启，`CapEff=0x3000`、`Wi-Fi is enabled`、
+-IP `192.168.10.140`、网关/外网 ping 0% 丢包。
++IP `<IP>`、网关/外网 ping 0% 丢包。
+ 
+ ### 以后恢复/刷机的检查项
+ 1. `security.capability` 是否还在（上面两个文件）；
+@@ -453,10 +464,10 @@ open("/dev/wmtdetect")
+ 编译/刷入（照旧）：
+ 
+ ```sh
+-cd ~/source/android_kernel_lenovo_b8000-new
++cd $KERNEL
+ ./makeMtk -t -o=TARGET_BUILD_VARIANT=user blade10 n k
+-python3 ~/source/android-go/b8000-work/scripts/pack-boot.py \
+-    out/Download/flash/kernel_blade10.bin <ramdisk.img> /tmp/boot.img
++python3 $AOSP/b8000-work/scripts/pack-boot.py \
++    out/Download/flash/kernel_blade10.bin <ramdisk.img> $WORK/boot.img
+ # 备份在 b8000-work/backups/boot-6M-20261109-pre-wifi.img (md5 d9a6ca62…)
+ ```
+ 
+@@ -498,7 +509,7 @@ ksdioirqd/mmc2 ... hif_sdio_irq ... probed_idx(0)
+ 
+ ### 3.1 dump 的定位过程
+ 
+-`/media/sf_BaiduNetdiskDownload/all1`（3.8GB，full eMMC dump 第一部分，**只读**）：
++`$FIRMWARE/all1`（3.8GB，full eMMC dump 第一部分，**只读**）：
+ 
+ - 不是从 0 开始的原样 eMMC 镜像：文件开头是 `EMMC_BOOT` 头；
+ - 但内部布局与 stock scatter 对得上：`ANDROID!` 出现在 0x2780000（boot）、0x2D80000（recovery）；
+@@ -511,11 +522,11 @@ ksdioirqd/mmc2 ... hif_sdio_irq ... probed_idx(0)
+ ### 3.2 提取（不动原目录）
+ 
+ ```sh
+-sudo dd if=/media/sf_BaiduNetdiskDownload/all1 of=/tmp/sys71.img \
++sudo dd if=$FIRMWARE/all1 of=$WORK/sys71.img \
+         bs=512 skip=145408 count=2097152          # 1GB
+-debugfs -R "ls -l /etc/firmware" /tmp/sys71.img
+-debugfs -R "dump /etc/firmware/WMT.cfg /tmp/fw/WMT.cfg" /tmp/sys71.img
+-debugfs -R "dump /etc/firmware/WIFI_RAM_CODE_MT6628 /tmp/fw/WIFI_RAM_CODE_MT6628" /tmp/sys71.img
++debugfs -R "ls -l /etc/firmware" $WORK/sys71.img
++debugfs -R "dump /etc/firmware/WMT.cfg $WORK/fw/WMT.cfg" $WORK/sys71.img
++debugfs -R "dump /etc/firmware/WIFI_RAM_CODE_MT6628 $WORK/fw/WIFI_RAM_CODE_MT6628" $WORK/sys71.img
+ ```
+ 
+ 原厂 `/etc/firmware` 内容（debugfs 实测）：
+@@ -567,13 +578,13 @@ echo 1 > /dev/wmtWifi
+ $ ip -o link show wlan0
+ 7: wlan0: <BROADCAST,MULTICAST,UP> mtu 1500 ...
+ $ cat /sys/class/net/wlan0/address
+-00:08:22:9a:aa:fc
++<MAC>
+ ```
+ 
+ `/proc/kmsg`：
+ 
+ ```
+-[wlan] wlanProbe: (INIT INFO) MAC address: 00:08:22:9a:aa:fc
++[wlan] wlanProbe: (INIT INFO) MAC address: <MAC>
+ [wlan] tx_thread starts running...
+ ```
+ 
+@@ -629,7 +640,7 @@ android.hardware.wifi.supplicant@1.0.so      ← 1.38MB，adb push 必须分片
+ ```
+ $ wpa_cli status
+ wpa_state=INACTIVE
+-address=00:08:22:9a:aa:fc
++address=<MAC>
+ 
+ $ wpa_cli scan
+ OK
+@@ -673,12 +684,12 @@ scan 函数，是 cfg80211 核心层直接返回的（内核里已经有一个
+ $ ls /sys/class/net
+ ifb0 ifb1 ip6tnl0 lo sit0 tunl0 wlan0
+ $ cat /sys/class/net/wlan0/address
+-00:08:22:06:62:fc
++<MAC>
+ $ cat /data/local/tmp/wifi-up.log
+ === b8000-wifi-up ===
+ wmtloader rc=0
+ power on try 1 rc=1
+-wlan0 up: 00:08:22:06:62:fc
++wlan0 up: <MAC>
+ ```
+ 
+ > MAC 每次开机会变（没有 NVRAM，驱动用随机值）。有 NVRAM 后才会固定。
+@@ -811,7 +822,7 @@ BOARD_WLAN_DEVICE := b8000
+    - 同一个 HAL 名不能出现两个 `<hal>`：`Duplicated manifest.hal entry`
+    - **每个 major 版本只能写一个 `<version>`**：写 `1.0` + `1.1` 被判
+      `'android.hardware.wifi' is not a valid Manifest HAL`
+-   - 可以用 `out/host/linux-x86/bin/assemble_vintf -i <file> -o /tmp/x` 本地校验
++   - 可以用 `out/host/linux-x86/bin/assemble_vintf -i <file> -o $WORK/x` 本地校验
+ 
+ 4. **wificond 拿不到 MAC → "No usable interface found"**
+    MTK 驱动的 `NL80211_CMD_GET_INTERFACE` 不回 `NL80211_ATTR_MAC`。
+@@ -847,9 +858,9 @@ supplicant 时它立刻退出（`init.svc.wpa_supplicant=stopped`，
+ - 扫描实测**能返回真实 AP 列表**：
+ 
+ ```
+-34:97:f6:a9:91:24  2467  -58  [WPA2-PSK-CCMP]  ASUS
+-00:03:7f:50:a0:3c  2412  -30  [WPA2-PSK+PSK-SHA256-CCMP]  9343
+-42:6b:22:5c:39:cb  2412  -52  [WPA2-PSK-CCMP]  HUAWEI-F1A9YX_Wi-Fi5
++<bssid>  2467  -58  [WPA2-PSK-CCMP]  <SSID-A>
++<bssid>  2412  -30  [WPA2-PSK+PSK-SHA256-CCMP]  <SSID-B>
++<bssid>  2412  -52  [WPA2-PSK-CCMP]  <SSID-C>
+ ```
+ 
+ - 内核侧扫描状态机能正常闭合：`scnFsmSteps [0]->[1] -> [0]`
+@@ -956,7 +967,7 @@ Wi-Fi is enabled
+ NetworkAgentInfo [WIFI () - 101] CONNECTED/CONNECTED   extra: "9343"
+ PROBE_DNS www.google.com 47ms OK 185.45.5.35
+ PROBE_DNS connectivitycheck.gstatic.com 77ms OK
+-ip: 192.168.10.187/24
++ip: <IP>/24
+ ping www.baidu.com: 2 packets, 0% loss
+ ```
+ 
+@@ -1047,10 +1058,10 @@ sync
+ 
+ ```
+ ro.build.fingerprint = Lenovo/aosp_b8000/b8000:8.1.0/OC/aa11132250:userdebug/test-keys
+-wlan0: 00:08:22:20:e7:fd
++wlan0: <MAC>
+ /proc/devices: 153 mtk_wmt_WIFI_chrdev / 190 mtk_stp_wmt
+ Wi-Fi is enabled
+-wpa_state=COMPLETED  ssid=9343  ip=192.168.10.192/24
++wpa_state=COMPLETED  ssid=<SSID>  ip=<IP>/24
+ ping www.baidu.com: 2 packets, 0% loss（DNS 正常）
+ ```
+ 
+@@ -1347,8 +1358,7 @@ mt6628_crystal_triming_set: nvram len(10) too short,
+ 
+ ### 实现：设备端从 eMMC CID 派生
+ 
+-eMMC CID 是每台设备唯一的（本机
+-`1501004b385530304d04656888908073`），用它派生 MAC：
++eMMC CID 是每台设备唯一的（形如 `<CID>`），用它派生 MAC：
+ 
+ ```sh
+ H=$(echo -n "$CID" | md5sum | cut -c1-6)   # 6 个 hex 字符
+@@ -1375,14 +1385,14 @@ WLAN probe 在开机约 60 秒后（WMT 初始化完成）才执行，
+ ```
+ init.svc.b8000_wifi_mac = stopped          # oneshot 完成
+ /data/nvram/APCFG/APRDEB/WIFI:
+-  00 00 00 00 00 08 22 77 bd 18            # 10 字节
++  00 00 00 00 00 08 22 <MAC 后 3 字节>      # 10 字节
+ ip link show wlan0
+-  link/ether 00:08:22:77:bd:18
++  link/ether <MAC>
+ ```
+ 
+-本机 CID `1501004b...8073` → md5 前 6 位 `77bd18`；连续重启 MAC 不变。
++例：CID `<CID>` → md5 前 6 位构成 MAC 后 3 字节（`<MAC>`）；连续重启 MAC 不变。
+ 
+-连续两次重启 MAC 均保持 `00:08:22:77:bd:18`。
++连续两次重启 MAC 均保持 `<MAC>`。
+ 
+ 同一设备删掉 `/data/nvram/APCFG/APRDEB/WIFI` 后重启会按同一 CID
+ 重新派生（值不变）。确实需要换值时，可手工在 `/data` 写入 10 字节
+diff --git a/rootdir/b8000-postboot.sh b/rootdir/b8000-postboot.sh
+index 4808f11..a711e10 100644
+--- a/rootdir/b8000-postboot.sh
++++ b/rootdir/b8000-postboot.sh
+@@ -40,15 +40,43 @@ fi
+ # ---- 蓝牙：BD 地址 ----
+ # AOSP HAL 读 persist.bluetooth.bdaddr（文本 MAC）；
+ # MTK 内核 BT 驱动读 /data/BT_Addr（8 字节：6 字节 MAC + 2 字节配置）。
+-BT_MAC="00:08:22:9a:aa:fd"
+-if [ -z "$(getprop persist.bluetooth.bdaddr)" ]; then
+-    setprop persist.bluetooth.bdaddr "$BT_MAC"
+-    echo "bluetooth: bdaddr set to $BT_MAC"
+-fi
+-if [ ! -f /data/BT_Addr ]; then
+-    printf '\x00\x08\x22\x9a\xaa\xfd\x00\x00' > /data/BT_Addr
++# 不要写死某一台设备的地址：默认用 persist.b8000.btaddr 覆盖值，否则
++# 取 wlan0 MAC 的末字节 +1（本板 BT 地址 = WiFi MAC + 1），这样每台设备
++# 都能得到唯一且稳定的地址。
++bt_addr_from_wifi() {
++    mac=$(cat /sys/class/net/wlan0/address 2>/dev/null)
++    case "$mac" in
++        *:*) ;;
++        *) return 1 ;;
++    esac
++    set -- $(echo "$mac" | tr ':' ' ')
++    last=$(( (0x$6 + 1) % 256 ))
++    printf '%s:%s:%s:%s:%s:%02x' "$1" "$2" "$3" "$4" "$5" "$last"
++}
++
++write_bt_addr_file() {
++    set -- $(echo "$1" | tr ':' ' ')
++    {
++        for b in "$1" "$2" "$3" "$4" "$5" "$6"; do
++            printf "\\$(printf '%03o' $((0x$b)))"
++        done
++        printf '\000\000'
++    } > /data/BT_Addr
+     chmod 644 /data/BT_Addr
+-    echo "bluetooth: /data/BT_Addr created"
++}
++
++BT_MAC=$(getprop persist.b8000.btaddr)
++[ -n "$BT_MAC" ] || BT_MAC=$(bt_addr_from_wifi)
++
++if [ -n "$BT_MAC" ]; then
++    if [ -z "$(getprop persist.bluetooth.bdaddr)" ]; then
++        setprop persist.bluetooth.bdaddr "$BT_MAC"
++        echo "bluetooth: bdaddr set to $BT_MAC"
++    fi
++    if [ ! -f /data/BT_Addr ]; then
++        write_bt_addr_file "$BT_MAC"
++        echo "bluetooth: /data/BT_Addr created ($BT_MAC)"
++    fi
+ fi
+ 
+ i=1

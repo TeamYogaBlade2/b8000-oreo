@@ -209,7 +209,7 @@ logcat 只有一条 `Fatal signal 11 ... (crashtest)`，之后系统正常 —�
 - `/data` 的写入：**在 Android 里 `adb push` 到 `/data/local/tmp` 再
   `su cp`** 最可靠。TWRP 里读 `/data/local/tmp` 偶尔会"看不到"
   刚推上去的文件（重新 `mount /data` 或重进一次 TWRP 即可）。
-- 大文件（>5 MB）走**网络 adb**（`adb tcpip 5555` + `adb connect <ip>:5555`），
+- 大文件（>5 MB）走**网络 adb**（`adb tcpip 5555` + `adb connect <设备IP>:5555`），
   不要用 USB（这台机器 USB push >5 s 会截断）。
 - TWRP 里每次写完 `/system` 都要 `sync` + `md5sum` 核对。
 - 只用 `adb reboot recovery` 进 TWRP（按键可能进原厂 recovery）。

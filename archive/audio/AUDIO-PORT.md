@@ -1,5 +1,7 @@
 # B8000 音频移植记录
 
+> 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [../../PATHS.md](../../PATHS.md)。
+
 设备：Lenovo YOGA Tablet 10 B8000-F（MT8389/MT6589，blade10，Android 8.1）
 
 最后更新：2026-11-15
@@ -187,7 +189,7 @@ B8000_ENABLE_ALSA_AUDIO ?= true
 ### 4.1 内核
 
 ```sh
-cd ~/source/android_kernel_lenovo_b8000-new
+cd $KERNEL
 source ./mbldenv.sh
 ./mk -t -o=TARGET_BUILD_VARIANT=user blade10 r k
 # zImage:
@@ -200,10 +202,10 @@ source ./mbldenv.sh
 打 boot.img（必须用 MTK 头，`RAMDISK_NAME=ROOTFS`）：
 
 ```sh
-cd ~/source/lenovo_b6000-8000_kernel_source/twrp
+cd $FACTORY/twrp
 RAMDISK_NAME=ROOTFS ./make-mtk-image.sh \
   <上面的 zImage> \
-  ~/source/android-go/out/target/product/b8000/ramdisk.img \
+  $AOSP/out/target/product/b8000/ramdisk.img \
   out/boot-b8000-alsaN.img
 ```
 
@@ -213,7 +215,7 @@ RAMDISK_NAME=ROOTFS ./make-mtk-image.sh \
 ### 4.2 system.img
 
 ```sh
-cd ~/source/android-go
+cd $AOSP
 source env.sh && source build/envsetup.sh && lunch aosp_b8000-userdebug
 m systemimage -j8 WITH_DEXPREOPT=false
 ```

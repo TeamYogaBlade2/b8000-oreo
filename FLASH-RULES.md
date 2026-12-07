@@ -1,5 +1,7 @@
 # 刷机硬性规则
 
+> 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [PATHS.md](PATHS.md)。
+
 日期：2026-11-16
 
 ## 1. 禁止在 Android 运行时写 `/dev/block/mmcblk0p5`
@@ -25,8 +27,7 @@
 
 ### 正确流程
 
-1. 把镜像传到设备。**大文件只走 MTP**（VirtualBox 下 USB `adb push`
-   在约 5 秒时会断，SD 卡中转也出现过 CRC 损坏）。
+1. 把镜像传到设备（传输方式与校验见 §2）。
 2. `adb reboot recovery` 进 TWRP。
 3. 在 TWRP 里写 p5：
 
@@ -50,71 +51,51 @@ dd if=/dev/block/mmcblk0p5 bs=1048576 count=1024 2>/dev/null | md5sum
 > 用 TWRP 的 **Advanced → Terminal**（一定是 root）执行 dd，
 > 或确认 `adb shell id` 是 `uid=0` 再写。
 
-## 2. 大文件传输只用 MTP
+## 2. 大文件传输
 
-主机 → 设备的大文件（system.img、压缩包、固件）**优先 MTP**：
+主机 → 设备的大文件（system.img、压缩包、固件）**传输完必须校验 md5**，
+这是唯一硬性要求。推荐顺序：
 
-```sh
-mkdir -p /tmp/opencode/mtp
-jmtpfs /tmp/opencode/mtp
-cp system-capture.img.gz "/tmp/opencode/mtp/Internal shared storage/"
-# 校验设备端 md5
-adb shell md5sum /sdcard/system-capture.img.gz
-fusermount -u /tmp/opencode/mtp
-```
+1. **MTP**（最省事，不依赖 adb）：
 
-不要用 USB `adb push` 传大文件；也不要依赖 microSD 中转（卡可能
-出现 FAT I/O 错误或复制损坏）。
+   ```sh
+   mkdir -p "$WORK/mtp"
+   jmtpfs "$WORK/mtp"
+   cp system.img "$WORK/mtp/Internal shared storage/"
+   adb shell md5sum /sdcard/system.img    # 必须等于主机 md5
+   fusermount -u "$WORK/mtp"
+   ```
 
-### 2.1 本机（VirtualBox）实测：2026-12-07 唯一可用的 1 GB 传输路径
+2. **USB `adb push`**：可用，但大文件可能被截断，推完必须校验 md5。
 
-上面几条路在这台虚拟机上**全部不可用**，已逐项实测：
+3. **分块推送 + 逐块校验**（上面两种不稳定时用，最稳）：
 
-| 方式 | 结果 |
-|---|---|
-| MTP (`jmtpfs`) | `MtpErrorCantOpenDevice`；`/dev/bus/usb/...` 属 `plugdev` 但被 adb 占用，且无免密 sudo |
-| USB `adb push` | >1 MB 就 `failed to read copy response`，4 MB 必断；USB 链路直接重置（dmesg 重新枚举） |
-| USB `adb push` 到 SD 卡 | 同上，且中途断开会留下半截文件（552 MB/1 GB，md5 不符） |
-| `adb shell 'dd of=...'` 喂二进制 stdin | adbd **强制 pty**，`\n`→`\r\n`、NUL 被改写，0.26 s「写完」实际没写 |
-| `adb exec-in` | `error: closed`（该 adbd 不支持） |
-| `adb shell -T` | `error: device only supports allocating a pty` |
-| `adb forward` + `nc` 流 | 也只到 731 KB 就断 |
-| 设备 wget 主机 HTTP | 主机在 NAT 后（`10.0.2.15`），设备不可达 |
+   ```sh
+   split -b 67108864 -d -a 2 system.img "$WORK/p64/p64."
+   D=<adb 目标>; SD=/storage/<SD卡卷标>
+   for i in 00 01 02 ... ; do
+     adb -s "$D" push "$WORK/p64/p64.$i" "$SD/.p$i"
+     # 设备端 md5 与本地一致才追加，否则删掉重推
+     adb -s "$D" shell "cat $SD/.p$i >> $SD/system.img"   # 第一块用 >
+     adb -s "$D" shell "rm -f $SD/.p$i"
+   done
+   adb -s "$D" shell "md5sum $SD/system.img"   # 必须等于主机 md5
+   ```
 
-**可用路径：Android 运行时开 Wi-Fi adb，64 MB 分块推送 + 逐块 md5 + 设备端
-`cat` 追加，再进 TWRP 从 SD `dd` 到 p5。**
+   分块建议不超过 64 MB，块小重试代价低；每块校验通过再追加。
 
-```sh
-# 0) 设备 Wi-Fi IP
-adb shell 'ip addr show wlan0 | grep "inet "'
-adb tcpip 5555; adb connect <ip>:5555
+已知的坑（与主机/设备组合无关，通用）：
 
-# 1) 分块 + 校验 + 追加（SD 卡需 >1.25 GB 余量；1.9 GB 卡够）
-split -b 67108864 -d -a 2 system.img /tmp/opencode/p64/p64.
-D=<ip>:5555; SD=/storage/F608-9889
-for i in 00 01 ... 15; do
-  adb -s $D push /tmp/opencode/p64/p64.$i $SD/.p$i
-  # 校验 md5 与本地一致后再追加，失败重试
-  adb -s $D shell "cat $SD/.p$i >> $SD/system.img"   # i=00 用 >
-  adb -s $D shell "rm -f $SD/.p$i"
-done
-adb -s $D shell "md5sum $SD/system.img"   # 必须等于主机 md5
+- **`adb shell` 不能用来传二进制**：多数 adbd 强制分配 pty，`\n`→`\r\n`、
+  NUL 被改写，`adb shell 'dd of=...' < file` 会「瞬间写完」但内容是错的。
+  只能用 `adb push`（sync 协议，二进制安全）。
+- `adb exec-in` / `adb shell -T` 依赖 adbd 支持，不是所有版本都有；
+  不要依赖它们。
+- 中途断开会留下半截文件，所以**校验必须在拼接完成后整盘做一次**，
+  不能只看「push 报成功」。
 
-# 2) TWRP 里整盘写入 + 回读校验
-adb reboot recovery
-adb shell 'md5sum /external_sd/system.img'
-adb shell 'dd if=/external_sd/system.img of=/dev/block/mmcblk0p5 bs=1048576 count=1024; sync'
-adb shell 'dd if=/dev/block/mmcblk0p5 bs=1048576 count=1024 2>/dev/null | md5sum'
-```
-
-要点：
-
-- 分块不要超过 64 MB（Wi-Fi adb 在旧镜像高负载下偶发断流，块小重试代价低）；
-- 每块必须 md5 一致才追加，否则删掉重推；
-- 拼接完**整盘** md5 必须等于主机 `system.img` 的 md5，再进 TWRP；
-- 若误用 pty 写了几字节，先确认 p5 的 ext4 超级块还在
-  （`dd if=/dev/block/mmcblk0p5 bs=1 skip=1080 count=2 | hexdump -C` → `53 ef`），
-  再整盘覆盖即可。
+> 小文件（< 1 MB）直接 `adb push` 即可；写入分区后 §1 步骤 4 的整盘
+> 回读校验仍然要做。
 
 ## 3. boot 分区
 

@@ -1,5 +1,7 @@
 # 2026-11-06 18:31 内核重建：恢复 PVR（本机实测）
 
+> 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [../../PATHS.md](../../PATHS.md)。
+
 ## 现象
 `SrvInit() -> 4`，`PVRSRVConnect failed`，
 `PVRSRVBridgeCall: Failed to access device. Function ID:3223086861 (ret=-1, 14:EFAULT)`。
@@ -15,7 +17,7 @@ PVR 完全不可用（离屏/窗口都起不来），切 EGL 到 PVR 会导致 S
 
 ## 处理
 ```sh
-cd ~/source/android_kernel_lenovo_b8000-new
+cd $KERNEL
 ./makeMtk -t -o=TARGET_BUILD_VARIANT=user blade10 n k     # 干净重建，3-4 分钟
 ```
 产物 `kernel_blade10.bin`：3,412,272 字节（eng 版是 3,432,184，**小 19,912 字节**）。

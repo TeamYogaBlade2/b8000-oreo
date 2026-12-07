@@ -13,7 +13,7 @@ import sys
 import termios
 import time
 
-DEV = "/dev/ttyACM0"
+DEV = os.environ.get("B8000_SERIAL_DEV", "/dev/ttyACM0")
 
 
 def run(cmd: str, timeout: float = 20.0) -> str:

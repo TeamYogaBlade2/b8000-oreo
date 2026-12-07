@@ -1,11 +1,12 @@
 # GPS 最小验证（4.4 HAL + mnld 在 8.1 上跑）
 
+> 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [../../PATHS.md](../../PATHS.md)。
 > 2026-12-02。目标：在不动 system 的前提下，验证原厂 4.4 的
 > `gps.default.so` + `mnld` 能不能在 8.1 进程里跑起来、打开 GPS 节点。
 
 ## 文件
 
-从原厂 4.4 `system.img`（`/tmp/opencode/dump44/system.img`）抽出：
+从原厂 4.4 `system.img`（`$WORK/dump44/system.img`）抽出：
 
 ```
 gps.default.so          /system/lib/hw/gps.default.so

@@ -33,7 +33,7 @@ adb pull /data/local/tmp/sf-out8.log logs/
 # 恢复
 adb shell 'sh /data/local/tmp/gpu-off.sh; \
   chcon u:object_r:surfaceflinger_exec:s0 /system/bin/surfaceflinger'
-adb push /tmp/rst/system/vendor/lib/hw/hwcomposer.mt6589.so /system/vendor/lib/hw/   # 基线里有这个文件
+adb push $WORK/rst/system/vendor/lib/hw/hwcomposer.mt6589.so /system/vendor/lib/hw/   # 基线里有这个文件
 adb reboot
 ```
 

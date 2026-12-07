@@ -1,5 +1,7 @@
 # 项目工作规则（B8000 移植）
 
+> 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [PATHS.md](PATHS.md)。
+
 ## 交互
 
 - 回复用中文。
@@ -24,12 +26,12 @@
   `restorecon -n -v <path>` 查（会打印 `Relabeling ... to u:object_r:..._exec:s0`）。
   批量核对：`restorecon -n -v -R /system/bin /system/lib /system/vendor` 应输出
   0 条 `Relabeling` 再重启。
-  **2026-12-07 补充**：本机的 `/system/vendor` 是 **system 分区内的真实目录**
+  **2026-12-07 补充**：本设备的 `/system/vendor` 是 **system 分区内的真实目录**
   （`/vendor` 只是指向它的软链），不是独立分区。整镜像 `dd` 后
   `restorecon -R /system/vendor` 会报 ~265 条
   `Relabeling ... vendor_file -> system_file`——这是**正常现象**，不是标签丢失：
   镜像里的标签就是构建写入的 `vendor_file`/`vendor_shell_exec`（正确），
-  只是按路径规则 `/system/vendor` 该是 `system_file`；本机
+  只是按路径规则 `/system/vendor` 该是 `system_file`；本设备
   cmdline 固定 `androidboot.selinux=permissive`，两种标签都能跑。
   真正要确认的是 `/system/bin`、`/system/lib` **0 条**（手放文件丢标签会在这里暴露）。
 - 截图必须 `screencap -p` 落盘，再 `adb pull`。
@@ -78,6 +80,21 @@ f6deda9739c78d315ed6644e7d43be87  /system/vendor/lib/hw/camera.default.so
 `OMX.MTK.VIDEO.DECODER.AVC` + `OMX.MTK.VIDEO.ENCODER.AVC` 且
 `makeComponentInstance` 返回 0；VLC 播 720p H.264 走 MTK 硬解，
 `mediacodec` 进程 CPU 仅 ~6%，`FBD` 持续出帧。
+
+**2026-12-07 文档/脚本清理后的全量镜像**（已 `dd` 到 p5，整盘回读一致）：
+`0e6d6dd69729fb8d72a824b5e1907760`。逐文件比对上一个已刷入镜像
+（`6bccfc1a`），1797 个普通文件里只有两处不同：`vendor/bin/b8000-postboot.sh`
+（蓝牙 BD 地址从写死改成从 `wlan0` MAC 派生）和 `build.prop`（构建号/日期）。
+注意：**全量重建（`installclean`）的 system.img md5 每次都会变**，因为
+`build.prop` 带构建时间/构建号；md5 不是内容指纹，做内容比对要按文件逐个比。
+
+实机验证（`0e6d6dd6`）：开机 50 s 进桌面；设备 `/system` 的 1797 个普通文件
+与构建目录 **md5 全部一致**；telephony 包为空、无崩溃/ANR；`b8000-omxtest`
+枚举 2 组件且 `makeComponentInstance`=0；`restorecon -R /system/bin /system/lib`
+0 条；相机 1 个设备、WiFi 连上（IP 有）、`/dev/gps` 正常、振动/healthd/
+mediacodec 服务 running；蓝牙 `persist.bluetooth.bdaddr` 与 `/data/BT_Addr`
+保持原值（脚本只在缺失时写，不覆盖），部署后的脚本函数在设备上验证输出
+`00:08:22:77:bd:19` 与正确的 8 字节。
 
 关键架构（§13.3）：MTK AVC + Surface 走 ByteBuffer + `SoftwareRenderer`
 解耦，组件 buffer 只读（DPB 安全）。VLC 等应用靠
@@ -164,7 +181,7 @@ proxy 必须拒绝 `store_meta_data_in_buffers(true)`（否则编码器创建失
 YV12，proxy 要交换 U/V 平面；录像对焦要补 `continuous-video`——4.4 HAL 的
 `focus-mode-values` 没列它，但内部支持（mode 3/runAFC），proxy 在
 `get_parameters()` 里追加进列表并原样透传，`continuous-picture` 仍改写成
-`auto` 供照片点击对焦。硬编码器：用 `/tmp/opencode/dump44/system.img`
+`auto` 供照片点击对焦。硬编码器：用 `$WORK/dump44/system.img`
 （2020 版，和 Vdec/vcodecdrv 同 ROM）里的 `libMtkOmxVenc.so` +
 `libstagefright_memutil.so`（已备份到 `b8000-work/backups/omx44/`），`mtk_omx_core.cfg` 加
 `OMX.MTK.VIDEO.ENCODER.AVC`，`media_codecs.xml` 把 MTK AVC 放在 google
@@ -225,8 +242,10 @@ AGPS 已于 2026-12-03 **暂停**：MTK 4.4 的 AGPS 依赖闭源 `mtk_agpsd` �
 `b8000-work/poc/gps44/agps/README.md`。除非明确要求，不要再花时间在这条线。
 
 传输：Android 运行时优先用网络 adb（设备 Wi-Fi IP + `adb tcpip 5555` /
-`adb connect`），可避开 USB adb 的大文件截断问题；TWRP 没有网络 adb，
-只能用 USB。网络 adb 的 IP 会随 DHCP 变，先 `ip addr show wlan0` 确认。
+`adb connect`），USB 传输大文件可能被截断，网络 adb 更稳；TWRP 没有
+网络 adb，只能用 USB。不管走哪条通道，落盘后都要校验 md5
+（见 `b8000-work/FLASH-RULES.md` §2）。网络 adb 的 IP 会随 DHCP 变，
+先 `ip addr show wlan0` 确认。
 
 USB OTG：HID（键盘/鼠标）和 FAT32 GPT U 盘可用（2026-12-06）。内核
 `mediatek/config/blade10/autoconfig/kconfig/project` 已开

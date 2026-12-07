@@ -1,5 +1,6 @@
 # 自动旋转崩溃：原厂 PowerVR blob 离线逆向（2026-11-19）
 
+> 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [../../PATHS.md](../../PATHS.md)。
 > 目标：只读逆向本地 blob，解释「display 转到 800x1280 后
 > SystemUI/Launcher 的 RenderThread 反复 SIGABRT」。
 > 本文所有地址都是 **Ghidra 地址 = 文件偏移 + 0x10000**（文档里另注明者除外）。
@@ -317,7 +318,7 @@ Create→Delete 握手的一部分**。之后：
 ```sh
 adb logcat -c
 # 旋转到 portrait
-adb logcat -b main -b system -b crash -v threadtime > /tmp/rotate.log
+adb logcat -b main -b system -b crash -v threadtime > $WORK/rotate.log
 adb shell dumpsys display | grep -E "mCurrentOrientation|DisplayDeviceInfo"
 adb shell getprop b8000.hwc.stat
 ```
@@ -325,7 +326,7 @@ adb shell getprop b8000.hwc.stat
 关键不是只看 `Fatal signal 6`，而是找 **abort 之前那条 F 级日志**：
 
 ```sh
-grep -nE "Failed to create EGLSurface|Failed to make current|Encountered EGL error|Can't recreate drawable|Native window is invalid|Cannot map buffer|glViewport" /tmp/rotate.log
+grep -nE "Failed to create EGLSurface|Failed to make current|Encountered EGL error|Can't recreate drawable|Native window is invalid|Cannot map buffer|glViewport" $WORK/rotate.log
 ```
 
 三种结果对应三条不同修法：
@@ -381,9 +382,9 @@ memcpy(dst + y*h->fbLineLength, s + y*width*4, width*4);
 ## 8. 复现命令（本机，离线）
 
 ```sh
-G=/home/aa/Downloads/ghidra_12.1.4_PUBLIC
+G=$TOOLS/ghidra_12.1.4_PUBLIC
 export JAVA_HOME=$G/jdk-25.0.5+8 PATH="$JAVA_HOME/bin:$PATH"
-cd ~/source/android-go/b8000-work
+cd $AOSP/b8000-work
 
 # WSEGL 记录生命周期
 $G/support/analyzeHeadless $PWD/ghidra1214 b8000 \

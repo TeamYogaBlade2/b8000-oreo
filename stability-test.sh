@@ -1,7 +1,8 @@
 #!/bin/bash
 # B8000 PVR 长时间稳定性监测
 # 每分钟记录一次；每 5 分钟做一轮 UI 负载。
-OUT=/tmp/stability2.log
+# 输出路径可用 OUT 环境变量指定，默认写到临时文件。
+OUT=${OUT:-$(mktemp -t stability-XXXXXX).log}
 : > "$OUT"
 
 A() { timeout 20 adb shell "$@" 2>/dev/null | tr -d '\r'; }

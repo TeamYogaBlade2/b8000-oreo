@@ -12,11 +12,11 @@
 # 用法：
 #   scripts/screencap.sh [out.png] [serial]
 # 例：
-#   scripts/screencap.sh /tmp/b8000.png 192.168.10.189:5555
+#   scripts/screencap.sh shot.png <设备IP>:5555
 
 set -e
 
-OUT=${1:-/tmp/screencap-$(date +%Y%m%d-%H%M%S).png}
+OUT=${1:-$(mktemp -t screencap-XXXXXX).png}
 SERIAL=${2:-}
 
 if [ -z "$SERIAL" ]; then
