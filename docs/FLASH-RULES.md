@@ -177,6 +177,7 @@ cd $KERNEL
 export PATH=$PWD/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.6/bin:$PWD/prebuilts/gcc/linux-x86/arm/arm-eabi-4.6/bin:$PATH
 script -qec "./makeMtk -t -o=TARGET_BUILD_VARIANT=user blade10 r k" /dev/null
 # 产物：out/target/product/blade10/obj/KERNEL_OBJ/arch/arm/boot/zImage
+# （`n k` 是全新编译，另外产出 kernel_blade10.bin，供 README 的 boot 打包用）
 ```
 
 再用这个 zImage 打 TWRP：

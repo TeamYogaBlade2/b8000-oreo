@@ -66,8 +66,21 @@ repo sync -j8
 ```
 
 本工程对 AOSP 的改动（17 个工程 + 设备树）在 `bundles/<日期>/` 里，
-按 [「从 bundle 恢复源码」](#从-bundle-恢复源码) 一节取回；
-内核与 TWRP 仓库按上面的路径单独放好。
+按 [「从 bundle 恢复源码」](#从-bundle-恢复源码) 一节取回。
+
+另外两个仓库：
+
+```sh
+# 内核（公开仓库；本工程基线 e9ef3bc8b41，2026-12-06）
+git clone https://github.com/mark304188/android_kernel_lenovo_b8000-new $KERNEL
+
+# TWRP 移植（bundle 是完整历史）
+git clone <bundle-dir>/lenovo_b8000-twrp.bundle $SRC/lenovo_b8000-twrp
+```
+
+重建 TWRP 时还需要 4.4 构建树：它的 manifest 也在 `bundles/<日期>/`
+（`twrp-4.4-manifest.bundle`，含 3 个本地修正），按
+`lenovo_b8000-twrp/README.md` §6.4 重新 `repo sync`。
 
 ### 2. 编 system 镜像
 
@@ -76,7 +89,9 @@ cd $AOSP
 export JAVA_HOME=${JAVA_HOME:-/usr/lib/jvm/java-8-openjdk-amd64}
 export PATH=$JAVA_HOME/bin:$PATH
 # AOSP 8.1 的构建脚本还要求 PATH 里有 python（py2）；只能用 python3 的
-# 发行版需要放一个 `python -> python2.7` 的 shim 目录进 PATH。
+# 发行版需要放一个 `python -> python2.7` 的 shim 目录进 PATH：
+mkdir -p $AOSP/shim && ln -sf "$(command -v python2.7)" $AOSP/shim/python
+export PATH=$AOSP/shim:$PATH
 source build/envsetup.sh
 lunch aosp_b8000-userdebug
 export ANDROID_DATA=$WORK/android-data     # 必须可写，主机 dexpreopt 用
@@ -127,6 +142,20 @@ boot 分区只有 6 MiB，脚本会打印 `image size` / `spare` 并在超限时
 4,728,832 字节、spare 约 1.5 MiB。
 
 只用内核改动时，日常可以只重编 boot，不用动 system。
+
+### 4. 编 TWRP（recovery.img）
+
+TWRP 不在 AOSP 里编，用独立的 `$SRC/lenovo_b8000-twrp`：
+
+1. 4.4 构建树：用 `bundles/<日期>/twrp-4.4-manifest.bundle` 里的
+   manifest 按 `lenovo_b8000-twrp/README.md` §6.4 `repo sync`，再跑
+   `./apply-twrp44-patches.sh` 打 4 个本地补丁。
+2. `./build-recovery.sh` 生成 TWRP ramdisk；
+   `./build-stockkernel-twrp.sh` 把 §3 的 zImage
+   （`makeMtk ... r k` 产物）和 ramdisk 打成
+   `out/twrp-stockkernel-b8000f.img`。
+
+完整命令和两个卡 logo 的坑见 `docs/FLASH-RULES.md` §7.1。
 
 ## 刷机
 
@@ -303,10 +332,10 @@ git bundle verify <bundle-dir>/frameworks-base.bundle     # 应输出 "is okay"
 git fetch <bundle-dir>/frameworks-base.bundle HEAD
 git checkout -b b8000 FETCH_HEAD
 
-# 全部工程（device/lenovo/b8000 单独处理）
+# 全部 AOSP 工程（device / twrp / manifest 单独处理）
 B=$AOSP/b8000-work/bundles/2026-12-08
 for b in "$B"/*.bundle; do
-    case "$b" in *device-lenovo*|*lenovo-b8000-twrp*) continue ;; esac
+    case "$b" in *device-lenovo*|*lenovo-b8000-twrp*|*twrp-4.4-manifest*) continue ;; esac
     p=$(basename "$b" .bundle | tr '-' '/')
     [ -d "$AOSP/$p" ] || { echo "skip: $p"; continue; }
     ( cd "$AOSP/$p" && git bundle verify "$b" >/dev/null &&
@@ -336,6 +365,19 @@ git -C $SRC/lenovo_b8000-twrp checkout -b main
 
 构建时需要 `$TWRP44`（TWRP 4.4 源码树）和自编译内核（`SRC_ZIMAGE`），
 命令见 `docs/FLASH-RULES.md` §7.1。
+
+### `twrp-4.4-manifest`（TWRP 4.4 的 manifest）
+
+重建 TWRP 4.4 构建树用的 manifest，含 3 个本地修正（AOSP 换 TUNA 镜像、
+`bootable/recovery` 改 `android-4.4`、裁掉 15 个不需要的工程）：
+
+```sh
+git clone <bundle-dir>/twrp-4.4-manifest.bundle $TWRP_MANIFEST
+git -C $TWRP_MANIFEST checkout -b twrp-4.4-deprecated
+```
+
+之后按 `lenovo_b8000-twrp/README.md` §6.4 的 `repo init/sync` 流程同步
+4.4 树，再用 `apply-twrp44-patches.sh` 打补丁。
 
 ## 仓库说明
 

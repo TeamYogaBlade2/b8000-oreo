@@ -1,8 +1,11 @@
-# AOSP 修改仓库的 git bundle（2026-12-08）
+# 源码 git bundle（2026-12-08）
 
 本目录把**改过的 AOSP 工程**各自打成一个 git bundle，方便在没有网络/
 不想直接共享仓库时按需取回。生成时的基线是 AOSP 8.1.0_r81 标签
 `refs/tags/android-8.1.0_r81`。
+
+另外三个 bundle 不属于 AOSP 工程，是完整历史：`device/lenovo/b8000`、
+`lenovo_b8000-twrp`、`twrp-4.4-manifest`（TWRP 4.4 构建树的 manifest）。
 
 ## 怎么用
 
@@ -44,10 +47,12 @@ bundle 里只有 `HEAD` 一个引用（因为 repo 检出是 detached HEAD），
 | `system/netd` | 1 | `89bfd9f33e` | `system-netd.bundle` | 1291 B |
 | `system/vold` | 1 | `7ce43fc441` | `system-vold.bundle` | 1131 B |
 | `device/lenovo/b8000`（树内独立仓库，非 repo 工程） | 全部历史 47 个提交 | `2ccd7eefd8` | `device-lenovo-b8000.bundle` | 4188194 B |
-| `lenovo_b8000-twrp`（TWRP 移植，独立仓库） | 全部历史 30 个提交 | `30c603a48c` | `lenovo_b8000-twrp.bundle` | 124580 B |
+| `lenovo_b8000-twrp`（TWRP 移植，独立仓库） | 全部历史 31 个提交 | `9fdcfc1e4b` | `lenovo_b8000-twrp.bundle` | 126188 B |
+| `twrp-4.4-manifest`（TWRP 4.4 的 manifest，含 3 个本地修正） | 全部历史 296 个提交 | `634b28553f` | `twrp-4.4-manifest.bundle` | 1814427 B |
 
-`device/lenovo/b8000` 的 bundle 是**完整历史**（不依赖 AOSP 基线），
-里面已包含全部提交（含文档路径更新），仓库工作区是干净的，没有额外补丁。
+`device/lenovo/b8000`、`lenovo_b8000-twrp` 和 `twrp-4.4-manifest` 的 bundle
+都是**完整历史**（不依赖 AOSP 基线），里面已包含全部提交，工作区是干净的，
+没有额外补丁。
 
 ## 各工程提交内容
 
@@ -140,8 +145,10 @@ bundle 里只有 `HEAD` 一个引用（因为 repo 检出是 detached HEAD），
 ## 没有包含的仓库
 
 - `b8000-work`：按约定不打 bundle。
-- 内核 `android_kernel_lenovo_b8000-new`：不在 AOSP 的 repo 树里，需要的话
-  单独打包或提交。
+- 内核 `android_kernel_lenovo_b8000-new`：公开仓库
+  `https://github.com/mark304188/android_kernel_lenovo_b8000-new`，
+  本工程基线 `e9ef3bc8b41`（2026-12-06，含 AF/传感器/GPT U 盘改动），
+  不需要 bundle。
 - 原 `lenovo_b6000-8000_kernel_source`（Lenovo 3.4.5 源码包）已于
   2026-12-08 删除；其中的 TWRP 部分已独立成 `lenovo_b8000-twrp`，
   bundle 就在本目录。

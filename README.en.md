@@ -74,7 +74,20 @@ repo sync -j8
 Our AOSP changes (17 projects + the device tree) are shipped as git bundles in
 `bundles/<date>/`; restore them as described in
 [Restoring sources from bundles](#restoring-sources-from-bundles).
-Place the kernel and TWRP trees at the paths listed above.
+
+The other two repositories:
+
+```sh
+# kernel (public repository; baseline e9ef3bc8b41, 2026-12-06)
+git clone https://github.com/mark304188/android_kernel_lenovo_b8000-new $KERNEL
+
+# TWRP port (the bundle is the complete history)
+git clone <bundle-dir>/lenovo_b8000-twrp.bundle $SRC/lenovo_b8000-twrp
+```
+
+Rebuilding TWRP also needs the 4.4 build tree; its manifest is in
+`bundles/<date>/` (`twrp-4.4-manifest.bundle`, with the three local fixes).
+Re-`repo sync` it per `lenovo_b8000-twrp/README.md` §6.4.
 
 ### 2. Build the system image
 
@@ -83,7 +96,9 @@ cd $AOSP
 export JAVA_HOME=${JAVA_HOME:-/usr/lib/jvm/java-8-openjdk-amd64}
 export PATH=$JAVA_HOME/bin:$PATH
 # AOSP 8.1 build scripts also need python (py2) on PATH; on python3-only
-# distros add a directory with a `python -> python2.7` shim to PATH.
+# distros add a directory with a `python -> python2.7` shim to PATH:
+mkdir -p $AOSP/shim && ln -sf "$(command -v python2.7)" $AOSP/shim/python
+export PATH=$AOSP/shim:$PATH
 source build/envsetup.sh
 lunch aosp_b8000-userdebug
 export ANDROID_DATA=$WORK/android-data     # must be writable (host dexpreopt)
@@ -138,6 +153,23 @@ fails when over the limit. A 2026-12-08 build (`kernel_blade10.bin` + the curren
 
 If only the kernel changed, rebuild just the boot image — the system image can
 stay as is.
+
+### 4. Build TWRP (recovery.img)
+
+TWRP is not built inside the AOSP tree; it uses the standalone
+`$SRC/lenovo_b8000-twrp`:
+
+1. 4.4 build tree: `repo sync` it from the manifest in
+   `bundles/<date>/twrp-4.4-manifest.bundle` per
+   `lenovo_b8000-twrp/README.md` §6.4, then run
+   `./apply-twrp44-patches.sh` for the four local fixes.
+2. `./build-recovery.sh` produces the TWRP ramdisk;
+   `./build-stockkernel-twrp.sh` combines the §3 zImage
+   (from `makeMtk ... r k`) with that ramdisk into
+   `out/twrp-stockkernel-b8000f.img`.
+
+The full command line and the two boot-loop pitfalls are in
+`docs/FLASH-RULES.md` §7.1.
 
 ## Flashing
 
@@ -357,6 +389,20 @@ git -C $SRC/lenovo_b8000-twrp checkout -b main
 
 Building it needs `$TWRP44` (the TWRP 4.4 tree) and a self-compiled kernel
 (`SRC_ZIMAGE`); see `docs/FLASH-RULES.md` §7.1.
+
+### `twrp-4.4-manifest` (manifest for the TWRP 4.4 tree)
+
+The manifest used to rebuild the TWRP 4.4 tree, with three local fixes (AOSP
+remote -> TUNA mirror, `bootable/recovery` pinned to `android-4.4`, 15
+projects dropped):
+
+```sh
+git clone <bundle-dir>/twrp-4.4-manifest.bundle $TWRP_MANIFEST
+git -C $TWRP_MANIFEST checkout -b twrp-4.4-deprecated
+```
+
+Then follow the `repo init/sync` steps in `lenovo_b8000-twrp/README.md` §6.4
+and run `apply-twrp44-patches.sh`.
 
 ## Repository notes
 
