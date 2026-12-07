@@ -143,8 +143,9 @@ stay as is.
 
 > ⚠ The hard rules (never write partitions from a running Android, TWRP only,
 > always read back and compare md5, clean up temporary scripts afterwards) are
-> in `AGENTS.md` («刷机铁律») and `docs/FLASH-RULES.md`. This section only lists the
-> partition layout and the steps.
+> in `AGENTS.md` («刷机铁律») and `docs/FLASH-RULES.md`. Which local file each
+> image is, and whether it matches the device, is in `docs/FLASH-NOTES.md` §5.
+> This section only lists the partition layout and the steps.
 
 Partition layout (B8000-F):
 

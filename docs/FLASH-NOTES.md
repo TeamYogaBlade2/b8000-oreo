@@ -71,3 +71,24 @@ dd if=/dev/block/mmcblk0p5 of=/external_sd/system.img
 
 `/data` 是 FDE 加密分区，raw 备份可原样写回（crypto footer 和密钥都在里面）；
 换到 8.1 时 /data 本来就要清空，见 `README.md` §0.2。
+
+## 5. 镜像在哪、和设备的对应关系（2026-12-08 核对）
+
+| 分区 | 本地文件 | 文件大小 | md5（补零/截断到分区大小） | 与设备是否一致 |
+|---|---|---|---|---|
+| system | `out/target/product/b8000/system.img` | 1 GiB | `fea408185e54bc92289539cc22493ba2` | ✅ 一致（设备 `mmcblk0p5` 回读同 md5） |
+| boot | `b8000-work/backups/boot-6M-20261206-gpt-usb.img` | 4,728,832 | `b2119c8b0d4ea76f05ca408acd08508d` | ✅ 一致（`mmcblk0` @ `0x2180000` 回读 6 MiB） |
+| recovery | 设备上是 2026-10-18 构建的 TWRP（`ro.build.display.id` 里的 `eng.aa.20261018.030536`）；本地 `$TWRP44/out/twrp-*.img` 都比它新、md5 对不上。设备内容已转存为 `b8000-work/backups/twrp-device-20261018-6M.img` | 6 MiB | `d39f338bcf4a32cf493f0f86c0021d91` | ⚠ 本地没有同一份文件（功能上是 TWRP，能正常刷写） |
+
+说明：
+
+- boot 的 `KERNEL` 段与当前内核 `obj/KERNEL_OBJ/arch/arm/boot/zImage`
+  完全一致（`874c2a8e5cacc01e33815e88c5b69c23`）；用当前源码**重新打包**出来的
+  `boot.img` 只在 ramdisk 的几个文件上不同：`default.prop`（构建号/日期）、
+  `init`、`plat_property_contexts`、`nonplat_property_contexts`、`sbin/charger`。
+  也就是说内核与设备树没有变化，差异只是重新编译产生的时间戳/二进制。
+- system 是**逐文件一致**：设备 `/system` 与构建目录的 1796 个普通文件
+  md5 全部相同。
+- 需要让 recovery 也对应一个仓库产物时：用 `$TWRP44`
+  （`twrp/build-stockkernel-twrp.sh`）重新构建，按 `README.md` 的 recovery
+  偏移写入并回读校验，然后在本文/README 里记录它的 md5。

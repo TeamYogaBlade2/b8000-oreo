@@ -132,7 +132,8 @@ boot 分区只有 6 MiB，脚本会打印 `image size` / `spare` 并在超限时
 
 > ⚠ 刷机的硬性规则（禁止在 Android 运行时写分区、只能进 TWRP、
 > 每次回读 md5、刷完清理临时脚本）见 `AGENTS.md` 的「刷机铁律」
-> 与 `docs/FLASH-RULES.md`；下面只列分区位置和步骤。
+> 与 `docs/FLASH-RULES.md`；各镜像在本地哪个文件、与设备的对应关系见
+> `docs/FLASH-NOTES.md` §5。下面只列分区位置和步骤。
 
 分区位置（B8000-F）：
 
