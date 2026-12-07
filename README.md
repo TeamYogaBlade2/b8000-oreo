@@ -1,5 +1,7 @@
 # Lenovo YOGA Tablet 10（B8000-F）AOSP 8.1 移植
 
+> [English](README.en.md) | 中文
+
 > 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [PATHS.md](PATHS.md)；
 > 文档里出现的文件名只有两个来源：厂家官方名，或 git 仓库内的文件。
 
@@ -9,6 +11,10 @@
 
 不是刷个 GSI：这台机器的内核是 3.4.67、vendor 全是 4.4 时代的 MTK blob，
 所以 8.1 的显示、视频、相机、音频、WiFi/BT、GPS 都要按 4.4 的 ABI 重新接。
+
+![B8000-F 主界面（AOSP 8.1）](docs/screenshot-home.png)
+
+<sub>实机截图：1280×800 桌面，PowerVR 渲染、Android 8.1 Launcher。</sub>
 
 - 设备代号：`b8000`，产品：`aosp_b8000-userdebug`
 - 内核：3.4.67（`$KERNEL`，Lenovo 开源内核树）

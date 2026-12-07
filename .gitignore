@@ -44,3 +44,6 @@ poc/gps44/mnld
 *.bmp
 # 但保留构建/资源需要的图片
 !overlay/**/*.png
+# README 展示用的截图例外：只允许 docs/screenshot-*.png
+!docs/
+!docs/screenshot-*.png

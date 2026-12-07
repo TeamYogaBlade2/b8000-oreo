@@ -36,10 +36,12 @@
   cmdline 固定 `androidboot.selinux=permissive`，两种标签都能跑。
   真正要确认的是 `/system/bin`、`/system/lib` **0 条**（手放文件丢标签会在这里暴露）。
 - 截图必须 `screencap -p` 落盘，再 `adb pull`。
-- **截图/录屏帧一律不入 git**（含设备截图、相册缩略图、调试用图）：只放本地，
-  `b8000-work/.gitignore` 与 `device/lenovo/b8000/.gitignore` 已忽略
+- **截图默认不入 git**（调试/取证用的设备截图、相册缩略图、录屏帧）：只放本地。
+  `b8000-work/.gitignore` 与 `device/lenovo/b8000/.gitignore` 默认忽略
   `*.png`/`*.jpg`/`*.jpeg`/`*.webp`/`*.gif`/`*.bmp`（`overlay/**` 除外）。
-  需要说明画面时用文字/命令，不要提交图片。
+  唯一例外：README 里要展示的实机截图，放 `b8000-work/docs/`、命名
+  `screenshot-*.png`（`.gitignore` 已为该前缀开例外），提交前确认画面
+  不含个人信息。
 - 主机侧 dexpreopt（2026-12-07 已打通）：Linux >= 6.x 不采纳低于 `mmap_base`
   的 mmap 提示地址，`art/runtime/mem_map.cc` 在主机侧（`#ifndef __ANDROID__`）
   对 image loader 强制 `MAP_FIXED`；构建时 `export ANDROID_DATA=<可写目录>`。
