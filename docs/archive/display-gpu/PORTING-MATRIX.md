@@ -1,6 +1,6 @@
 # 4.4 时代 PVR 用户态 blob → Android 8.1：兼容性对照与下一步
 
-> 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [PATHS.md](PATHS.md)。
+> 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [../../PATHS.md](../../PATHS.md)。
 > **历史分析（2026-11-06）**：本文是 GPU 打通前的中间记录。GPU 后来已经
 > 正常工作（SurfaceFlinger 报 PowerVR SGX 544MP，见
 > `archive/display-gpu/STATUS-PVR-8.1.md`）；文末的「下一步」是当时的

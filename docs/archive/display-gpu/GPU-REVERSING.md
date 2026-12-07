@@ -1,6 +1,6 @@
 # B8000-F GPU 逆向手册（MTK 1.12 PVR 用户态 blob）
 
-> 本文中的 `$AOSP`/`$KERNEL`/`$WORK`/`$BLOBS` 等变量含义见 [PATHS.md](PATHS.md)。
+> 本文中的 `$AOSP`/`$KERNEL`/`$WORK`/`$BLOBS` 等变量含义见 [../../PATHS.md](../../PATHS.md)。
 
 > **状态（2026-12-03）**：GPU 已经正常工作。本文是 blob 逆向手册，二进制
 > 层面的事实仍然有效；不要把文中「尚未逆清/爆栈」当成设备现状。整体状态

@@ -121,7 +121,7 @@ python3 $AOSP/b8000-work/scripts/pack-boot.py \
 
 `pack-boot.py` 按原厂 `boot.img` 的布局写 `ANDROID!` 头 + MTK 头
 （`0x58881688`，`KERNEL`/`ROOTFS`），kernel/ramdisk 按 2048 字节分页。
-**MTK 头的名字写错会导致无限重启**（boot 必须 `ROOTFS`），见 `docs/FLASH-NOTES.md` §1。
+**MTK 头的名字写错会导致无限重启**（boot 必须 `ROOTFS`），见 `docs/FLASH-RULES.md` §4。
 boot 分区只有 6 MiB，脚本会打印 `image size` / `spare` 并在超限时报错；
 2026-12-08 实测（`kernel_blade10.bin` + 当前 `ramdisk.img`）产出
 4,728,832 字节、spare 约 1.5 MiB。
@@ -132,8 +132,8 @@ boot 分区只有 6 MiB，脚本会打印 `image size` / `spare` 并在超限时
 
 > ⚠ 刷机的硬性规则（禁止在 Android 运行时写分区、只能进 TWRP、
 > 每次回读 md5、刷完清理临时脚本）见 `AGENTS.md` 的「刷机铁律」
-> 与 `docs/FLASH-RULES.md`；各镜像在本地哪个文件、与设备的对应关系见
-> `docs/FLASH-NOTES.md` §5。下面只列分区位置和步骤。
+> 与 `docs/FLASH-RULES.md`（§7 是镜像位置与设备对应关系）。
+> 下面只列分区位置和步骤。
 
 分区位置（B8000-F）：
 
@@ -176,7 +176,7 @@ fusermount -u "$WORK/mtp"
 ```
 
 其它方式（USB `adb push`、Wi-Fi adb、分块 `cat` 追加）与踩坑见
-`docs/FLASH-RULES.md` §2。外置 SD 也可，TWRP 里路径是 `/external_sd`。
+`docs/FLASH-RULES.md` §3。外置 SD 也可，TWRP 里路径是 `/external_sd`。
 
 ### 2. 在 TWRP 里刷 system
 
@@ -252,7 +252,7 @@ restorecon -n -v -R /system/bin /system/lib
 | [AOSP `android-8.1.0_r81`](https://android.googlesource.com/platform/manifest) + Android Go（`go_defaults_common.mk`） | 移植目标基线 |
 | Lenovo B6000/B8000 开源内核（3.4.67） | 内核基线（camera/lens/alsps/combo/sound/usb 改动都在此树上） |
 | TWRP 4.4 树（`$TWRP44`） | recovery；B8000 的配置/打包脚本在 `$SRC/lenovo_b6000-8000_kernel_source/twrp` |
-| ASUS ME173X（MT6589）LineageOS 14.1 设备树 | PowerVR/EGL/窗口路径的公开参考，笔记见 `docs/REFERENCE-ME173X.md` |
+| ASUS ME173X（MT6589）LineageOS 14.1 设备树 | PowerVR/EGL/窗口路径的公开参考，笔记见 `docs/archive/display-gpu/REFERENCE-ME173X.md` |
 | 原厂 4.2.2 工厂包 / 4.4.2 全盘 dump | MTK 4.4 blob 与固件来源，索引见 `docs/FIRMWARE.md`；用到哪些、来自哪里见 `../device/lenovo/b8000/blob.md` |
 
 ## 文档索引
@@ -262,10 +262,9 @@ restorecon -n -v -R /system/bin /system/lib
 | 文档 | 内容 |
 |---|---|
 | `AGENTS.md` | 工作规则、当前镜像与硬解基线的 md5 清单 |
-| `docs/FLASH-RULES.md` | 刷机硬性规则、大文件传输与校验 |
+| `docs/FLASH-RULES.md` | **刷机手册**：硬性规则、分区偏移、传输与校验、MTK 头名字、fastboot 限制、原厂 boot 恢复、镜像位置与 TWRP 重建 |
 | `docs/FIRMWARE.md` | 原厂固件索引（4.2.2 工厂包 / 4.4.2 dump 的偏移、提取、md5） |
 | `docs/PATHS.md` | 路径与设备身份约定（`$AOSP`/`$WORK` 等变量） |
-| `docs/FLASH-NOTES.md` | MTK 头名字（boot=`ROOTFS`/recovery=`RECOVERY`）、fastboot 限制、恢复原厂 boot |
 | `docs/CAMERA-PORT.md` | 相机整条链（provider/HAL1 桥/4.4 HAL 宿主/硬编码器） |
 | `../device/lenovo/b8000/blob.md` | 进镜像的 65 个二进制 blob 及来源 |
 | `../device/lenovo/b8000/WIFI.md` | WiFi 维护 + 移植历史（含固定 MAC） |
@@ -274,22 +273,18 @@ restorecon -n -v -R /system/bin /system/lib
 | `../device/lenovo/b8000/STORAGE.md` | microSD / USB OTG |
 | `../device/lenovo/b8000/GPS.md` | GPS 集成与 AGPS 结论 |
 | `docs/DEVICE-NOTES.md` | 无蜂窝配置、其它设备级注意事项 |
-| `docs/PORTING-MATRIX.md` | PVR/窗口路径历史分析 |
-| `docs/REFERENCE-ME173X.md` | 同代 MTK 平板参考 |
-| `docs/GPU-REVERSING.md` | PVR 1.12 用户态 blob 逆向手册（段布局、符号、调用链、设备实测） |
-| `docs/PORTING-PLAN.md` | 2026-11 的移植方案与 bring-up 日志（历史；现状看 README） |
 | `docs/B6000_B8000_Blade_MB_H302_20130815-3.pdf`、`docs/B6000_B8000_Blade_MB_h302-Si-20130816.pdf` | B6000/B8000 主板（H302）原理图/位号图 |
-| `docs/blobs-md5.txt` | 本地 GPU 库副本的 md5（对应 `blob.md` 的 D 组） |
 
 ### 已结束项目（`docs/archive/`，只作查阅）
 
 | 文档 | 内容 |
 |---|---|
-| `docs/archive/display-gpu/` | GPU/显示/旋转：当前架构、成功路径、逆向记录、崩溃分析 |
+| `docs/archive/display-gpu/` | GPU/显示/旋转：`ARCH-CURRENT`、`STATUS-PVR-8.1`、`SUCCESS-WINDOW-PATH`、`GPU-ROTATION-RE`、`REV-WSEGL`、`CRASH-ANALYSIS`、`SF-CRASH-PROBE`、`runbook-window-probe`、`PORTING-MATRIX`（PVR/窗口路径分析）、`GPU-REVERSING`（1.12 blob 逆向手册）、`REFERENCE-ME173X`（同代平板参考） |
 | `docs/archive/video/VIDEO.md` | H.264 硬解（维护 + 逆向合并版） |
 | `docs/archive/audio/AUDIO-PORT.md` | 音频（ALSA + tiny HAL + legacy policy） |
 | `docs/archive/bluetooth/` | 蓝牙 8.1 栈 + 4.4 逆向 |
 | `docs/archive/power/` | 电源键卡死、关机充电、内核修复 |
+| `docs/archive/misc/PORTING-PLAN.md` | 2026-11 的移植方案与 bring-up 日志（历史；现状看 README） |
 
 ## 从 bundle 恢复源码
 

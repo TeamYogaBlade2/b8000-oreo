@@ -1,6 +1,6 @@
 # Android 8.1 (Go) 移植方案 — Lenovo Yoga Tablet 10 B8000-F
 
-> 本文中的 `$AOSP`/`$KERNEL`/`$WORK`/`$BLOBS` 等变量含义见 [PATHS.md](PATHS.md)。
+> 本文中的 `$AOSP`/`$KERNEL`/`$WORK`/`$BLOBS` 等变量含义见 [../../PATHS.md](../../PATHS.md)。
 
 MT8125 (as MT6589) · Linux 3.4.67 · 1 GB RAM · 1280x800 · eMMC
 
@@ -3212,8 +3212,8 @@ framework 的 `UsbDeviceManager` 并未参与，去勾选反而可能和脚本�
 ---
 
 > **本轮 GPU 适配文档**：
-> - 过程总结/经验教训/方向：已并入本文与 `GPU-REVERSING.md`、`archive/display-gpu/`
-> - **纯本机验证的二进制逆向手册** → [`GPU-REVERSING.md`](GPU-REVERSING.md)
+> - 过程总结/经验教训/方向：已并入本文与 `../display-gpu/GPU-REVERSING.md`、`archive/display-gpu/`
+> - **纯本机验证的二进制逆向手册** → [`../display-gpu/GPU-REVERSING.md`](../display-gpu/GPU-REVERSING.md)
 >   （段布局/符号/反汇编偏移/字符串表/设备实测，网络与推测一律剔除或标注）
 >
 > 以下 §11.39–§11.54 是逐轮现场记录。
@@ -4473,7 +4473,7 @@ adb(device) + 串口 正常
 
 ## 11.55 【重大】单进程 PVR 完全可用；最终阻塞换成 `glEGLImageTargetTexture2DOES` 死锁（2026-11-06，本机实测）
 
-> 完整技术细节见 `GPU-REVERSING.md §K`；这里只记结论与和 §11.40/§11.53 的关系。
+> 完整技术细节见 `archive/display-gpu/GPU-REVERSING.md §K`；这里只记结论与和 §11.40/§11.53 的关系。
 
 ### 11.55.1 成果（本机实测）
 PVR 在 8.1 单进程内可用，**不改 `/vendor/lib/egl`、不动 SF**：
@@ -4623,7 +4623,7 @@ p68 = `5117952 B / 9996 sectors`，md5 `425ae94f8a7fc286beb359340743d758`。
 
 ## 11.58 全局 5 秒延迟：HWC1 + DispSync 根因修复（2026-11-07，本机验证）
 
-> 详细过程/数据/踩坑见 `GPU-REVERSING.md` §N。
+> 详细过程/数据/踩坑见 `../display-gpu/GPU-REVERSING.md` §N。
 
 **结论：不是 GPU、不是触摸、不是单个 App。** 四个独立问题叠加：
 
@@ -4652,6 +4652,6 @@ p68 = `5117952 B / 9996 sectors`，md5 `425ae94f8a7fc286beb359340743d758`。
 - **开发者选项**打不开是 `UsbManager` 为 null（没有 `usb` 系统服务）导致
   `DevelopmentSettings` NPE。已加空指针保护；构建时需
   `LOCAL_DEX_PREOPT := false` 才能得到带 `classes.dex` 的完整 APK
-  （主机 dex2oat 的 mmap 失败）。详见 `GPU-REVERSING.md` §N.12。
+  （主机 dex2oat 的 mmap 失败）。详见 `../display-gpu/GPU-REVERSING.md` §N.12。
 - **返回键**：`qemu.hw.mainkeys=0` 会让 SystemUI inflate 导航栏时崩溃
   （`libz.so inflate`），已回退为 `1`；返回键方案未实施。

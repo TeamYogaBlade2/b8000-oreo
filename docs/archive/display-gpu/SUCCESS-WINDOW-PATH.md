@@ -291,7 +291,7 @@ initCompleteSignal.countDown();   // 只有走完全程才会执行
 
 - `adb push` 传大文件可能被截断（曾观察到稍大一点就 `failed to read copy response`）。
   稳妥做法：切片（如 `split -b 200000`）→ 逐片 push → 设备上 `cat c* > file`，
-  最后校验 md5（见 `b8000-work/docs/FLASH-RULES.md` §2）。一次 push 失败还会把
+  最后校验 md5（见 `b8000-work/docs/FLASH-RULES.md` §3）。一次 push 失败还会把
   `/system/framework/services.jar` 弄成 0 字节，靠分片才恢复。
 - `m services` 的 dexpreopt 在部分宿主内核上会因 mmap 地址失败
   （`Failed to mmap at expected address ...`，`setarch -R` 也无效）。

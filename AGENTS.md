@@ -161,21 +161,12 @@ referenced by libbwc.so`），组件枚举 0 个（`OMX_ErrorUndefined`），硬
 要用 `b8000-omxtest`（`device/lenovo/b8000/media/omxtest.cpp`，已进
 `PRODUCT_PACKAGES`）。
 
-无蜂窝：`BoardConfig.mk` 过滤掉 `TeleService`/`MmsService`/`Telecom`/
-`TelephonyProvider` + `device.mk` 设 `ro.radio.noril=1`，overlay 关闭
-voice/SMS 能力（见 `docs/DEVICE-NOTES.md` §8）。
-**2026-12-07 更正**：在 `aosp_b8000.mk` / `device.mk` 里写
-`PRODUCT_PACKAGES := $(filter-out ...)` **完全不生效**——8.1 的
-`$(call inherit-product, ...)` 只给变量打 `@inherit:` 标签，真正展开在
-`product_config.mk` 的 `import-products`；而安装用的是
-`PRODUCTS.$(INTERNAL_PRODUCT).PRODUCT_PACKAGES`（`main.mk:794`），
-不是全局 `PRODUCT_PACKAGES`（`get_build_var PRODUCT_PACKAGES` 是空/残值，
-会误导）。正确过滤点在 **`device/lenovo/b8000/BoardConfig.mk`**（`envsetup.mk`
-在 `product_config.mk` 之后引入它），过滤 node 变量 + `PRODUCT_SYSTEM_SERVER_APPS`。
-不过滤的后果：`com.android.phone` 在开机时找不到 telephony provider →
-`SecurityException` 崩溃循环 + `system_server` ANR（"Mobile Data has stopped"）。
-另外 `installed-files.txt` 由 `fileslist.py` 遍历 `out/.../system` 实际目录生成，
-过滤后必须 `m installclean` 清掉 staging 里残留的 APK，否则会被重新收进镜像。
+无蜂窝（无 modem）：`BoardConfig.mk` 里对
+`PRODUCTS.$(INTERNAL_PRODUCT).PRODUCT_PACKAGES` 过滤掉 `TeleService`/`MmsService`/
+`Telecom`/`TelephonyProvider`，`device.mk` 设 `ro.radio.noril=1`，overlay 关闭
+voice/SMS 能力。**不要在产品 .mk 里写 `PRODUCT_PACKAGES := $(filter-out ...)`——
+8.1 不生效**；过滤后要 `m installclean` 再编。原理和正确写法见
+`docs/DEVICE-NOTES.md` §8。
 
 传感器：光感 AL3320B 的内核驱动在
 `android_kernel_lenovo_b8000-new/mediatek/custom/common/kernel/alsps/al3320x/al3320x.c`，

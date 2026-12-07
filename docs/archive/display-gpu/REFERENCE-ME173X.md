@@ -1,6 +1,6 @@
 # ME173X / MT6589 reference notes for the B8000 PowerVR port
 
-> 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [PATHS.md](PATHS.md)。
+> 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [../../PATHS.md](../../PATHS.md)。
 
 Scope: public reference material only (no device interaction). All claims carry a
 source. "Verified" = the quoted text was read in the named file/URL; anything

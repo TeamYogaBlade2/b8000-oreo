@@ -104,7 +104,7 @@
    救法：`setprop service.bootanim.exit 1`。
 5. **`b8000-work/scripts/gpu-off.sh` 会连带删掉 shim HWC**，必须手动放回。
 6. **`adb push` 传大文件可能被截断**（曾观察到 adbd 直接断连）；改用
-   `split -b 100000` 分片 + 设备端 `cat` 合并 + md5 校验（见 `b8000-work/docs/FLASH-RULES.md` §2）。
+   `split -b 100000` 分片 + 设备端 `cat` 合并 + md5 校验（见 `b8000-work/docs/FLASH-RULES.md` §3）。
 7. **`adb remount` 有时会触发重启**，改用 `mount -o rw,remount /system`。
    （2026-11-16 起 /system 只能走 TWRP；这条只作历史。）
 8. **锁屏看起来和黑屏一模一样**（锁屏壁纸是黑的），且锁屏会让 SystemUI 的
