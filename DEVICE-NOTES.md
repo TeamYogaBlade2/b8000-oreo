@@ -103,11 +103,27 @@ system_server 里，每次开机都会卡住，触发
 
 源码级处理（`device/lenovo/b8000`）：
 
-- `device.mk` 末尾：
+- **过滤必须写在 `BoardConfig.mk`**（2026-12-07 更正）：
 
   ```make
-  PRODUCT_PACKAGES := $(filter-out TeleService MmsService Telecom,$(PRODUCT_PACKAGES))
-  PRODUCT_SYSTEM_SERVER_APPS := $(filter-out Telecom,$(PRODUCT_SYSTEM_SERVER_APPS))
+  # BoardConfig.mk
+  _B8000_NO_TELEPHONY := TeleService MmsService Telecom TelephonyProvider
+  PRODUCTS.$(INTERNAL_PRODUCT).PRODUCT_PACKAGES := \
+      $(filter-out $(_B8000_NO_TELEPHONY),$(PRODUCTS.$(INTERNAL_PRODUCT).PRODUCT_PACKAGES))
+  PRODUCTS.$(INTERNAL_PRODUCT).PRODUCT_SYSTEM_SERVER_APPS := \
+      $(filter-out Telecom,$(PRODUCTS.$(INTERNAL_PRODUCT).PRODUCT_SYSTEM_SERVER_APPS))
+  ```
+
+  在 `aosp_b8000.mk` / `device.mk` 里写
+  `PRODUCT_PACKAGES := $(filter-out ...)` **不生效**：8.1 的
+  `$(call inherit-product, ...)` 只打 `@inherit:` 标签，真正展开在
+  `product_config.mk`；安装用的是
+  `PRODUCTS.$(INTERNAL_PRODUCT).PRODUCT_PACKAGES`（`main.mk:794`）。
+  详见 `AGENTS.md` 无蜂窝段落。
+
+- `device.mk`：
+
+  ```make
   PRODUCT_PROPERTY_OVERRIDES += ro.radio.noril=1
   ```
 
@@ -118,16 +134,24 @@ system_server 里，每次开机都会卡住，触发
   <bool name="config_sms_capable">false</bool>
   ```
 
-- `TelephonyProvider` 保留（按需启动的 provider，不常驻）。
+- `TelephonyProvider` 也一起剔除（2026-12-07）：它虽然按需启动，但
+  `com.android.phone` 已不在，留着无意义；剔除后 `pm list packages`
+  里 `telecom|telephony|mms` 全为空。
+
+- 改完必须 `m installclean` 再 `m systemimage`：`installed-files.txt` 由
+  `fileslist.py` 遍历 `out/.../system` 实际目录生成，staging 里的残留
+  APK 会被重新收进镜像。
 
 单机部署（TWRP，替代整镜像）：
 
 - `framework-res.apk`（overlay）→ `/system/framework/framework-res.apk`
 - `build.prop`（`ro.radio.noril=1`）→ `/system/build.prop`
-- 删除 `/system/priv-app/{TeleService,MmsService,Telecom}`
+- 删除 `/system/priv-app/{TeleService,MmsService,Telecom,TelephonyProvider}`
 
-验证：开机后 `ps` 没有 `com.android.phone`/`telecom`；`/data/anr` 不再
-新增；`getprop ro.radio.noril` = 1；Wi-Fi 正常。
+验证：开机后 `pm list packages | grep -iE "telecom|telephony|mms"` 为空；
+`ps` 没有 `com.android.phone`/`telecom`；`/data/anr` 不再新增；
+`getprop ro.radio.noril` = 1；Wi-Fi 正常。2026-12-07 全量镜像实测：
+开机 50 s 进桌面，crash buffer 无 `com.android.phone`，无 `ANR in system`。
 
 注意：`pm disable-user` 拦不住 persistent 的 `com.android.phone`，
 必须从镜像/APK 层面移除。

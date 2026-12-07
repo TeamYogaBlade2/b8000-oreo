@@ -24,6 +24,14 @@
   `restorecon -n -v <path>` 查（会打印 `Relabeling ... to u:object_r:..._exec:s0`）。
   批量核对：`restorecon -n -v -R /system/bin /system/lib /system/vendor` 应输出
   0 条 `Relabeling` 再重启。
+  **2026-12-07 补充**：本机的 `/system/vendor` 是 **system 分区内的真实目录**
+  （`/vendor` 只是指向它的软链），不是独立分区。整镜像 `dd` 后
+  `restorecon -R /system/vendor` 会报 ~265 条
+  `Relabeling ... vendor_file -> system_file`——这是**正常现象**，不是标签丢失：
+  镜像里的标签就是构建写入的 `vendor_file`/`vendor_shell_exec`（正确），
+  只是按路径规则 `/system/vendor` 该是 `system_file`；本机
+  cmdline 固定 `androidboot.selinux=permissive`，两种标签都能跑。
+  真正要确认的是 `/system/bin`、`/system/lib` **0 条**（手放文件丢标签会在这里暴露）。
 - 截图必须 `screencap -p` 落盘，再 `adb pull`。
 - 主机侧 dexpreopt（2026-12-07 已打通）：Linux >= 6.x 不采纳低于 `mmap_base`
   的 mmap 提示地址，`art/runtime/mem_map.cc` 在主机侧（`#ifndef __ANDROID__`）
@@ -42,7 +50,7 @@
 - **需要启动 Moonlight / 进入串流时，停下来等用户操作，不要自己点。**
   可以准备好命令、抓日志、截图，但串流的启动和点击由用户完成。
 
-## 当前硬解基线（2026-12-01 实机核对，见 `b8000-work/archive/video/VIDEO.md` 第二部分 §13）
+## 当前硬解基线（2026-12-07 实机核对，见 `b8000-work/archive/video/VIDEO.md` 第二部分 §13）
 
 ```
 13a6ec10560db1c69aed7652b9b3cbbe  /system/lib/libstagefright.so
@@ -51,11 +59,25 @@ eb7666d1f80c8d7b86d3f527e2f83e13  /system/lib/libui.so   # 2026-12-06：+lockYCb
 31db22b383bbec3a746d8b319b35d833  /system/lib/libhwui.so   # 2026-12-07 实机核对；含 9888e851 逐行上传。f91094bb 是已废弃的 pbuffer 构建（b8000-artifacts），不是当前源码构建值
 39a4bbf5d9c6f653e9124fcc33e56158  /system/lib/libandroid_runtime.so   # 2026-12-06：Camera2 legacy 输出 sticky transform 置 0
 6317faaf653a788dafa315fef847ceae  /system/etc/init/b8000-media.rc
-8715f6044cb763c1853713801d7bb1a2  /system/etc/media_codecs.xml   # 2026-12-07 实机已是 fa19cfd79d512153a84d538c014766e6（12-04 相机/MTK 编码器）；8715f604 是旧值
+fa19cfd79d512153a84d538c014766e6  /system/etc/media_codecs.xml   # 2026-12-04 相机/MTK 编码器；旧值 8715f6044cb763c1853713801d7bb1a2 已废弃
+bc3b40d93485f46cea477d0cfb838247  /system/lib/libMtkOmxVdec.so
+a5cc1bdeea151ef7509296af87e8aa95  /system/lib/libstagefrighthw.so
+47adf88a0c1fe57d52ed4dc79470db67  /system/lib/libMtkOmxCore.so   # 2026-12-07：patchelf +DT_NEEDED libb8000_omxshim.so
+5781f675f9e8763f44d4fd77c49620fa  /system/lib/libMtkOmxVenc.so   # 2026-12-07：patchelf +DT_NEEDED libb8000_omxshim.so
+4649c96457dd0256b6c50ebb89434b66  /system/lib/libb8000_omxshim.so
+f6deda9739c78d315ed6644e7d43be87  /system/vendor/lib/hw/camera.default.so
 ```
 
 2026-12-06 更新：`libui` / `libandroid_runtime` 是 Camera2 legacy
 （CameraX 扫码）修复后的实机值，原因和回滚点见 `CAMERA-PORT.md` §0.2。
+
+**2026-12-07 全量镜像**（含无蜂窝 + 硬解 shim 修复，TWRP `dd` 到 p5，
+整盘回读校验一致）：`6bccfc1a5bb6fea14d211eef9ed96f8c  system.img`。
+实机验证：开机 50 s 进桌面、`com.android.phone` 崩溃循环消失、无
+`ANR in system`；`b8000-omxtest` 枚举出
+`OMX.MTK.VIDEO.DECODER.AVC` + `OMX.MTK.VIDEO.ENCODER.AVC` 且
+`makeComponentInstance` 返回 0；VLC 播 720p H.264 走 MTK 硬解，
+`mediacodec` 进程 CPU 仅 ~6%，`FBD` 持续出帧。
 
 关键架构（§13.3）：MTK AVC + Surface 走 ByteBuffer + `SoftwareRenderer`
 解耦，组件 buffer 只读（DPB 安全）。VLC 等应用靠
@@ -65,11 +87,33 @@ MTK OMX 硬解/硬编 blob 已进源码：`device/lenovo/b8000/prebuilt/omx44/`
 （libstagefrighthw、libMtkOmxCore、libMtkOmxVdec、libvcodecdrv、libvcodec_oal、
 libvcodec_utility、libmmprofile、libsched、libmp4enc_xa.ca7、libMtkOmxVenc、
 libstagefright_memutil），由 `device.mk` 装到 `/system/lib`；
-`libMtkOmxVdec.so` 已 patchelf 加 `DT_NEEDED libb8000_omxshim.so`，shim 由
+`libMtkOmxVdec.so`、`libMtkOmxCore.so`、`libMtkOmxVenc.so` 已 patchelf 加
+`DT_NEEDED libb8000_omxshim.so`，shim 由
 `media/omxshim.cpp` 构建（`PRODUCT_PACKAGES += libb8000_omxshim`）。
+**2026-12-07**：只给 `libMtkOmxVdec` 加 shim 不够——`libMtkOmxCore` 的依赖链
+`libvcodec_utility → libbwc.so` 要 `ifc_set_throttle`，缺它时
+`dlopen(libMtkOmxCore.so)` 直接失败（`cannot locate symbol "ifc_set_throttle"
+referenced by libbwc.so`），组件枚举 0 个（`OMX_ErrorUndefined`），硬解/硬编
+全部不可用。三个 blob 都要加。注意 `dumpsys media.codec` 在 8.1 里
+**本来就是空的**（`MediaCodecService` 没有实现 `dump()`），不能拿它判断硬解；
+要用 `b8000-omxtest`（`device/lenovo/b8000/media/omxtest.cpp`，已进
+`PRODUCT_PACKAGES`）。
 
-无蜂窝：`device.mk` filter-out `TeleService`/`MmsService`/`Telecom` +
-`ro.radio.noril=1`，overlay 关闭 voice/SMS 能力（见 `DEVICE-NOTES.md` §8）。
+无蜂窝：`BoardConfig.mk` 过滤掉 `TeleService`/`MmsService`/`Telecom`/
+`TelephonyProvider` + `device.mk` 设 `ro.radio.noril=1`，overlay 关闭
+voice/SMS 能力（见 `DEVICE-NOTES.md` §8）。
+**2026-12-07 更正**：在 `aosp_b8000.mk` / `device.mk` 里写
+`PRODUCT_PACKAGES := $(filter-out ...)` **完全不生效**——8.1 的
+`$(call inherit-product, ...)` 只给变量打 `@inherit:` 标签，真正展开在
+`product_config.mk` 的 `import-products`；而安装用的是
+`PRODUCTS.$(INTERNAL_PRODUCT).PRODUCT_PACKAGES`（`main.mk:794`），
+不是全局 `PRODUCT_PACKAGES`（`get_build_var PRODUCT_PACKAGES` 是空/残值，
+会误导）。正确过滤点在 **`device/lenovo/b8000/BoardConfig.mk`**（`envsetup.mk`
+在 `product_config.mk` 之后引入它），过滤 node 变量 + `PRODUCT_SYSTEM_SERVER_APPS`。
+不过滤的后果：`com.android.phone` 在开机时找不到 telephony provider →
+`SecurityException` 崩溃循环 + `system_server` ANR（"Mobile Data has stopped"）。
+另外 `installed-files.txt` 由 `fileslist.py` 遍历 `out/.../system` 实际目录生成，
+过滤后必须 `m installclean` 清掉 staging 里残留的 APK，否则会被重新收进镜像。
 
 传感器：光感 AL3320B 的内核驱动在
 `android_kernel_lenovo_b8000-new/mediatek/custom/common/kernel/alsps/al3320x/al3320x.c`，

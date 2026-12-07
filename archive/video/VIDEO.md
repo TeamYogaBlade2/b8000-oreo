@@ -1,6 +1,6 @@
 # B8000 H.264 硬解（MTK VCODEC / OMX）—— 维护手册与逆向记录（合并版）
 
-> 最后更新：2026-12-01
+> 最后更新：2026-12-07（§14：shim 只挂 Vdec 导致硬解消失的修复）
 >
 > 2026-12-06 更新：`libui.so` 现在是
 > `eb7666d1f80c8d7b86d3f527e2f83e13`（CameraX 扫码的 `lockYCbCr` YV12
@@ -1066,3 +1066,84 @@ libavcodec 日志，CPU 268% → 50%。
 - de-tile 是纯 CPU 的块置换，UFO 布局依赖 MTK 4.4 VDEC；换内核/gralloc
   要重新核对。
 - 能力声明是补出来的：组件实际能解的 profile/level 以 1080p 为准。
+
+## 14. 2026-12-07 全量镜像后硬解「消失」：shim 只挂了 Vdec（已修复）
+
+### 14.1 现象
+
+全量 `m systemimage` 出镜像并整盘刷入后，硬解完全不可用：
+
+- `b8000-omxtest`：`enumerate end: 0x80001001`（`OMX_ErrorUndefined`），
+  枚举 0 个组件；
+- `logcat`：`dlopen failed: cannot locate symbol "ifc_set_throttle"
+  referenced by "/system/lib/libbwc.so"`；
+- 表现是「VLC 里所有 H.264 都走软解」，但 `media.codec` 服务本身正常。
+
+### 14.2 根因
+
+`libstagefrighthw.so` 的 `createOMXPlugin` 会 `dlopen("libMtkOmxCore.so")`。
+`libMtkOmxCore.so` 的依赖链是：
+
+```
+libMtkOmxCore.so
+  -> libvcodec_utility.so
+     -> libbwc.so            (需要 ifc_set_throttle)
+```
+
+`ifc_set_throttle` 是 4.4 的 `libbwc` 导出、8.1 没有的符号，早就由
+`media/omxshim.cpp`（模块 `libb8000_omxshim`）实现，但 2026-11 只把
+`DT_NEEDED libb8000_omxshim.so` 打在了 `libMtkOmxVdec.so` 上。
+`libMtkOmxVdec` 是 `libMtkOmxCore` **之后**才加载的，所以
+`dlopen(libMtkOmxCore.so)` 先失败 → 插件拿不到 `Mtk_OMX_*` 符号 →
+组件枚举 0 个。
+
+编码器同理：`libMtkOmxVenc.so` 也走同一条 `libvcodec_utility -> libbwc`
+链，补丁前 `makeComponentInstance(ENCODER.AVC)` 返回
+`0x80001003`（`ComponentNotFound`）。
+
+### 14.3 修复
+
+```sh
+cd device/lenovo/b8000/prebuilt/omx44
+patchelf --add-needed libb8000_omxshim.so libMtkOmxCore.so
+patchelf --add-needed libb8000_omxshim.so libMtkOmxVenc.so
+readelf -d libMtkOmxCore.so | grep -c libb8000_omxshim   # 1
+readelf -d libMtkOmxVenc.so  | grep -c libb8000_omxshim   # 1
+```
+
+`libMtkOmxVdec.so` 之前已有这一条，三个 blob 都要有。补丁后 md5：
+
+| 文件 | md5 |
+|---|---|
+| `libMtkOmxCore.so` | `47adf88a0c1fe57d52ed4dc79470db67`（原 `59c9dda1…`） |
+| `libMtkOmxVenc.so` | `5781f675f9e8763f44d4fd77c49620fa`（原 `dd1f1033…`） |
+| `libb8000_omxshim.so` | `4649c96457dd0256b6c50ebb89434b66` |
+
+### 14.4 实机验证（2026-12-07，全量镜像 `6bccfc1a…`）
+
+```
+/system/bin/b8000-omxtest
+  direct dlopen(libMtkOmxCore.so) -> ok
+  direct enum[0] -> 0x00000000 name=OMX.MTK.VIDEO.DECODER.AVC
+    component[0] = OMX.MTK.VIDEO.DECODER.AVC
+    component[1] = OMX.MTK.VIDEO.ENCODER.AVC
+  enumerate end: 0x8000100e after 2 component(s)
+  makeComponentInstance(OMX.MTK.VIDEO.DECODER.AVC) -> 0x00000000
+```
+
+VLC 播 720p H.264（`crab_rave_720p.mp4`）：
+
+- logcat 出现 `[OMX.MTK.VIDEO.DECODER.AVC] setting surface generation`、
+  `MtkOmxVdec: mCropWidth : 1280 , mCropHeight : 720`，`FBD` 持续输出
+  1413120 字节（1280×720×1.5，YV12）；
+- `top`：`mediacodec` 进程 ~6% CPU（软解不可能这么低），
+  `surfaceflinger` ~24%（已知的 YV12 上传路径开销）。
+
+### 14.5 不要再用 `dumpsys media.codec` 判断硬解
+
+8.1 的 `MediaCodecService` 没有实现 `dump()`，`dumpsys media.codec`
+**本来就是空的**，不代表硬解坏了。判据只有两个：
+
+1. `/system/bin/b8000-omxtest`（源码 `device/lenovo/b8000/media/omxtest.cpp`，
+   已进 `PRODUCT_PACKAGES`）；
+2. 实际播放后看 `logcat` 有没有 `OMX.MTK.VIDEO.DECODER.AVC` 和 `FBD`。
