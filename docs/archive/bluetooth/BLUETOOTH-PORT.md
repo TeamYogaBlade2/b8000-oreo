@@ -116,7 +116,7 @@ out/target/product/b8000/system/vendor/bin/hw/android.hardware.bluetooth@1.0-ser
 > 本节保留首次部署时的命令。
 
 > **历史命令**：2026-11-16 起 /system 改动必须走 TWRP，不要用下面的
-> `remount,rw` + push；见 `b8000-work/FLASH-RULES.md`。
+> `remount,rw` + push；见 `b8000-work/docs/FLASH-RULES.md`。
 
 设备接 USB 后：
 

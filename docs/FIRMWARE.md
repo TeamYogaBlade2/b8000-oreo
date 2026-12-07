@@ -118,7 +118,7 @@ dd if=/dev/block/mmcblk0p5 bs=1M | md5sum                       # 3db6aaf...
 
 ## 3. 已经提取到文件的分区（2026-11-17）
 
-提取前已核对：本机**没有** 4.4.2 的分区文件。`../device/lenovo/b8000/WIFI.md`
+提取前已核对：本机**没有** 4.4.2 的分区文件。`../../device/lenovo/b8000/WIFI.md`
 第二部分 §3.2 里记的“提取出的 4.4.2 `system.img`”（当时只为取
 `/etc/firmware`）已经不存在。
 
@@ -328,7 +328,7 @@ debugfs -R "dump -p /lib/libaudio.primary.default.so $WORK/libaudio.primary.defa
 
 ## 9. 相关文档
 
-- `../device/lenovo/b8000/WIFI.md` 第二部分 §3 — 第一次使用该 dump 取 WiFi 固件（`0x4700000` 定位过程）
+- `../../device/lenovo/b8000/WIFI.md` 第二部分 §3 — 第一次使用该 dump 取 WiFi 固件（`0x4700000` 定位过程）
 - `archive/audio/AUDIO-PORT.md` — 音频移植（注意其中沿用“原厂 4.4”的旧称，实际 blob 为 4.2.2）
 - `FLASH-RULES.md` — 刷机硬性规则（p5 只能在 TWRP 写）
 - `FLASH-NOTES.md` — MTK 头名字、fastboot 限制、恢复原厂 boot

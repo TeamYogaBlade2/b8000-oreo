@@ -3,7 +3,7 @@
 #
 # 分块 push 一个 .so 到 /system 并补 SELinux 标签。
 # 注意：本脚本在 Android 运行时直接写 /system，只适合临时调试；
-# 正式改动请走 TWRP 或整镜像（见 FLASH-RULES.md §1）。
+# 正式改动请走 TWRP 或整镜像（见 docs/FLASH-RULES.md §1）。
 set -e
 L="$1"; D="$2"; N=$(basename "$D")
 TMP=$(mktemp -d)

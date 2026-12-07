@@ -1,6 +1,6 @@
 # b8000_lens —— 直接 I2C 控制 VCM 的内核模块（调试用）
 
-> 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [../../../PATHS.md](../../../PATHS.md)。
+> 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [../../../PATHS.md](../../../docs/PATHS.md)。
 
 用途：绕过 `/dev/FM50AF`，从 `/proc/b8000_lens` 直接读写镜头驱动 IC，
 用来判断“镜头到底动没动”“供电/协议是哪一层的问题”。

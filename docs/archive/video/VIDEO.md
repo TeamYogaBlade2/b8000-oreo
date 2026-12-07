@@ -31,7 +31,7 @@ MediaCodec / NuPlayer / Gallery
 `media_codecs.xml` 里 MTK AVC 必须排在 google include **之前**，否则
 NuPlayer 仍会选 `OMX.google.h264.decoder`。
 
-编码（2026-12-04 打通，详见 `b8000-work/CAMERA-PORT.md` §0.1）：
+编码（2026-12-04 打通，详见 `b8000-work/docs/CAMERA-PORT.md` §0.1）：
 
 ```
 MediaRecorder / MediaCodec (camera 录像)

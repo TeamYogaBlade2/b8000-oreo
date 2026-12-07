@@ -1,6 +1,6 @@
 # 4.4.2 相机 HAL blob 逆向结论 + 最小化补丁
 
-> 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [../../../PATHS.md](../../../PATHS.md)。
+> 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [../../../PATHS.md](../../../docs/PATHS.md)。
 
 目标：尽量**只打 blob 补丁**，减少运行期 hack（环境变量、私有 liblog、
 AOSP 侧改动）。分析对象是原厂 4.4.2 `system.img` 里的

@@ -2,7 +2,7 @@
 
 > [中文](README.md) | English
 >
-> Variables such as `$AOSP`/`$KERNEL`/`$WORK` are defined in [PATHS.md](PATHS.md).
+> Variables such as `$AOSP`/`$KERNEL`/`$WORK` are defined in [docs/PATHS.md](docs/PATHS.md).
 > Every file name mentioned here is either an official vendor file name or a file
 > inside this git repository.
 
@@ -130,7 +130,7 @@ python3 $AOSP/b8000-work/scripts/pack-boot.py \
 `pack-boot.py` writes the `ANDROID!` header plus the MTK headers
 (`0x58881688`, `KERNEL`/`ROOTFS`) and pads kernel/ramdisk to 2048 bytes.
 **A wrong MTK header name causes an infinite boot loop** (boot must be
-`ROOTFS`); see `FLASH-NOTES.md` §1.
+`ROOTFS`); see `docs/FLASH-NOTES.md` §1.
 
 The boot partition is only 6 MiB; the script prints `image size` / `spare` and
 fails when over the limit. A 2026-12-08 build (`kernel_blade10.bin` + the current
@@ -143,7 +143,7 @@ stay as is.
 
 > ⚠ The hard rules (never write partitions from a running Android, TWRP only,
 > always read back and compare md5, clean up temporary scripts afterwards) are
-> in `AGENTS.md` («刷机铁律») and `FLASH-RULES.md`. This section only lists the
+> in `AGENTS.md` («刷机铁律») and `docs/FLASH-RULES.md`. This section only lists the
 > partition layout and the steps.
 
 Partition layout (B8000-F):
@@ -190,7 +190,7 @@ fusermount -u "$WORK/mtp"
 ```
 
 Other transports (USB `adb push`, Wi-Fi adb, chunked `cat` append) and their
-pitfalls are described in `FLASH-RULES.md` §2. An external SD card also works;
+pitfalls are described in `docs/FLASH-RULES.md` §2. An external SD card also works;
 in TWRP it is mounted at `/external_sd`.
 
 ### 2. Flash system in TWRP
@@ -271,8 +271,8 @@ restorecon -n -v -R /system/bin /system/lib
 | [AOSP `android-8.1.0_r81`](https://android.googlesource.com/platform/manifest) + Android Go (`go_defaults_common.mk`) | Target baseline |
 | Lenovo B6000/B8000 open-source kernel (3.4.67) | Kernel baseline (camera/lens/alsps/combo/sound/usb changes) |
 | TWRP 4.4 tree (`$TWRP44`) | Recovery; B8000 config/packaging in `$SRC/lenovo_b6000-8000_kernel_source/twrp` |
-| ASUS ME173X (MT6589) LineageOS 14.1 device tree | Public reference for PowerVR/EGL/window path, notes in `REFERENCE-ME173X.md` |
-| Stock 4.2.2 factory package / 4.4.2 full-disk dump | Source of MTK 4.4 blobs and firmware, index in `FIRMWARE.md`; what ships and where it comes from in `../device/lenovo/b8000/blob.md` |
+| ASUS ME173X (MT6589) LineageOS 14.1 device tree | Public reference for PowerVR/EGL/window path, notes in `docs/REFERENCE-ME173X.md` |
+| Stock 4.2.2 factory package / 4.4.2 full-disk dump | Source of MTK 4.4 blobs and firmware, index in `docs/FIRMWARE.md`; what ships and where it comes from in `../device/lenovo/b8000/blob.md` |
 
 ## Documentation index
 
@@ -281,30 +281,30 @@ restorecon -n -v -R /system/bin /system/lib
 | Document | Contents |
 |---|---|
 | `AGENTS.md` | Working rules, current image and hardware-decode baseline md5s |
-| `FLASH-RULES.md` | Hard flashing rules, large-file transfer and verification |
-| `FLASH-NOTES.md` | MTK header names (boot=`ROOTFS`/recovery=`RECOVERY`), fastboot limits, restoring the stock boot |
-| `FIRMWARE.md` | Stock firmware index (4.2.2 factory package / 4.4.2 dump offsets, extraction, md5) |
-| `PATHS.md` | Path and device-identity conventions (`$AOSP`/`$WORK` etc.) |
-| `CAMERA-PORT.md` | Camera chain (provider/HAL1 bridge/4.4 HAL host/hardware encoder) |
+| `docs/FLASH-RULES.md` | Hard flashing rules, large-file transfer and verification |
+| `docs/FLASH-NOTES.md` | MTK header names (boot=`ROOTFS`/recovery=`RECOVERY`), fastboot limits, restoring the stock boot |
+| `docs/FIRMWARE.md` | Stock firmware index (4.2.2 factory package / 4.4.2 dump offsets, extraction, md5) |
+| `docs/PATHS.md` | Path and device-identity conventions (`$AOSP`/`$WORK` etc.) |
+| `docs/CAMERA-PORT.md` | Camera chain (provider/HAL1 bridge/4.4 HAL host/hardware encoder) |
 | `../device/lenovo/b8000/blob.md` | The 65 binaries shipped in the image and their provenance |
 | `../device/lenovo/b8000/WIFI.md` | WiFi maintenance + porting history (incl. fixed MAC) |
 | `../device/lenovo/b8000/SENSOR.md` | Sensors and auto-brightness |
 | `../device/lenovo/b8000/VIBRATOR.md` | Vibrator chain |
 | `../device/lenovo/b8000/STORAGE.md` | microSD / USB OTG |
 | `../device/lenovo/b8000/GPS.md` | GPS integration and AGPS conclusion |
-| `DEVICE-NOTES.md` | No-cellular configuration and other device-level notes |
-| `PORTING-MATRIX.md` | PVR/window-path historical analysis |
-| `REFERENCE-ME173X.md` | Reference notes on a sibling MTK tablet |
+| `docs/DEVICE-NOTES.md` | No-cellular configuration and other device-level notes |
+| `docs/PORTING-MATRIX.md` | PVR/window-path historical analysis |
+| `docs/REFERENCE-ME173X.md` | Reference notes on a sibling MTK tablet |
 
-### Completed projects (`archive/`, for reference only)
+### Completed projects (`docs/archive/`, for reference only)
 
 | Document | Contents |
 |---|---|
-| `archive/display-gpu/` | GPU/display/rotation: current architecture, success path, RE notes, crash analysis |
-| `archive/video/VIDEO.md` | H.264 hardware decode (maintenance + reverse-engineering) |
-| `archive/audio/AUDIO-PORT.md` | Audio (ALSA + tiny HAL + legacy policy) |
-| `archive/bluetooth/` | Bluetooth 8.1 stack + 4.4 RE |
-| `archive/power/` | Power-key hang, charger mode, kernel fixes |
+| `docs/archive/display-gpu/` | GPU/display/rotation: current architecture, success path, RE notes, crash analysis |
+| `docs/archive/video/VIDEO.md` | H.264 hardware decode (maintenance + reverse-engineering) |
+| `docs/archive/audio/AUDIO-PORT.md` | Audio (ALSA + tiny HAL + legacy policy) |
+| `docs/archive/bluetooth/` | Bluetooth 8.1 stack + 4.4 RE |
+| `docs/archive/power/` | Power-key hang, charger mode, kernel fixes |
 
 ## Restoring sources from bundles
 

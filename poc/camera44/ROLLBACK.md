@@ -30,7 +30,7 @@
 | `device/lenovo/b8000/device.mk` | 曾加 camera provider 的 rc/包 | `git -C device/lenovo/b8000 checkout -- device.mk` |
 | `device/lenovo/b8000/rootdir/manifest.xml` | 曾加 `ICameraProvider/legacy/0` | 同上 `checkout -- rootdir/manifest.xml` |
 | `system/core/init/init.cpp` | 曾把 `b8000_dbg()` 临时改成写 `/dev/kmsg` | 已手工还原为空函数 `(void)msg;`（该文件不在 git 里） |
-| `b8000-work/CAMERA-PORT.md` | 新增 §6/§7（设计与两个坑） | `git -C b8000-work checkout -- CAMERA-PORT.md` |
+| `b8000-work/docs/CAMERA-PORT.md` | 新增 §6/§7（设计与两个坑） | `git -C b8000-work checkout -- CAMERA-PORT.md` |
 | `b8000-work/poc/camera44/bridge/` | 桥的全部源码（未跟踪，不参与构建） | 删目录即可 |
 
 `device/lenovo/b8000` 里曾经新增的 `camera44/`、`rootdir/camera-provider-2-4.rc`

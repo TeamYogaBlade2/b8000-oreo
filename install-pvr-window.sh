@@ -4,7 +4,7 @@
 # no flicker, no crashes.
 #
 # 注意：本脚本在 Android 运行时直接改 /system，只作历史参考/临时调试用。
-# 正式改动请走 TWRP 或整镜像（见 FLASH-RULES.md §1），并同步进 device 树。
+# 正式改动请走 TWRP 或整镜像（见 docs/FLASH-RULES.md §1），并同步进 device 树。
 #
 #   adb root; adb remount
 #   adb push $BLOBS/pvr/* /data/local/tmp/pvr/

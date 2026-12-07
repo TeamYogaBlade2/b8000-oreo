@@ -104,7 +104,7 @@
    救法：`setprop service.bootanim.exit 1`。
 5. **`b8000-work/scripts/gpu-off.sh` 会连带删掉 shim HWC**，必须手动放回。
 6. **`adb push` 传大文件可能被截断**（曾观察到 adbd 直接断连）；改用
-   `split -b 100000` 分片 + 设备端 `cat` 合并 + md5 校验（见 `b8000-work/FLASH-RULES.md` §2）。
+   `split -b 100000` 分片 + 设备端 `cat` 合并 + md5 校验（见 `b8000-work/docs/FLASH-RULES.md` §2）。
 7. **`adb remount` 有时会触发重启**，改用 `mount -o rw,remount /system`。
    （2026-11-16 起 /system 只能走 TWRP；这条只作历史。）
 8. **锁屏看起来和黑屏一模一样**（锁屏壁纸是黑的），且锁屏会让 SystemUI 的
@@ -241,7 +241,7 @@ adb shell rm -f /data/local/tmp/b8000.debug
 
 ## 十、2026-11-10：WiFi 功能闭环 + 壁纸开机丢失（bug #15/16）
 
-### WiFi（详见 `../../../device/lenovo/b8000/WIFI.md` 第二部分第七节）
+### WiFi（详见 `../../../../device/lenovo/b8000/WIFI.md` 第二部分第七节）
 
 四个卡点依次解决后，**WiFi 开关 / 连接 / DHCP / DNS / 外网 / 状态栏图标全部打通**：
 
@@ -253,7 +253,7 @@ adb shell rm -f /data/local/tmp/b8000.debug
 > 2026-11-14 后续又修了：重建镜像丢固件/manifest、`b8000_wpa`
 > 服务名与 seclabel 回归、大陆连通性探测 URL、MTK 驱动
 > `RATE_INFO_BITRATE` 导致 RSSI=-127/无信号格。详见
-> `../../../device/lenovo/b8000/WIFI.md` 第二部分第八~十节。
+> `../../../../device/lenovo/b8000/WIFI.md` 第二部分第八~十节。
 
 ### bug #15：替换 daemon 二进制后必须修 SELinux 标签
 

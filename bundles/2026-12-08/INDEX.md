@@ -43,10 +43,10 @@ bundle 里只有 `HEAD` 一个引用（因为 repo 检出是 detached HEAD），
 | `system/hwservicemanager` | 1 | `4c01beee7c` | `system-hwservicemanager.bundle` | 648 B |
 | `system/netd` | 1 | `89bfd9f33e` | `system-netd.bundle` | 1291 B |
 | `system/vold` | 1 | `7ce43fc441` | `system-vold.bundle` | 1131 B |
-| `device/lenovo/b8000`（树内独立仓库，非 repo 工程） | 全部历史 42 个提交 | `176f1cc26e` | `device-lenovo-b8000.bundle` | 4182743 B |
+| `device/lenovo/b8000`（树内独立仓库，非 repo 工程） | 全部历史 43 个提交 | `89a9b51d1d` | `device-lenovo-b8000.bundle` | 4183352 B |
 
 `device/lenovo/b8000` 的 bundle 是**完整历史**（不依赖 AOSP 基线），
-里面已包含全部提交；仓库工作区是干净的，没有额外补丁。
+里面已包含全部提交（含文档路径更新），仓库工作区是干净的，没有额外补丁。
 
 ## 各工程提交内容
 

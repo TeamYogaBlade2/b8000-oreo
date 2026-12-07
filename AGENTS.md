@@ -1,11 +1,11 @@
 # 项目工作规则（B8000 移植）
 
-> 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [PATHS.md](PATHS.md)。
+> 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [docs/PATHS.md](docs/PATHS.md)。
 
 ## 交互
 
 - 回复用中文。
-- 动手前先读 `b8000-work/*.md`、`b8000-work/archive/`（已结束项目，尤其 `archive/video/VIDEO.md`）
+- 动手前先读 `b8000-work/docs/*.md`、`b8000-work/docs/archive/`（已结束项目，尤其 `docs/archive/video/VIDEO.md`）
   和 `device/lenovo/b8000/*.md`，
   不要重复已经验证过或已经排除的方向。
 
@@ -49,7 +49,7 @@
   boot image 和预置 odex。
 - **每次修复/移植验证通过后，设备 + 源码 + 文档必须三处同步**：设备（部署到
   `/system` 并实机验证）、源码（`device/lenovo/b8000` 或 AOSP 树里能复现，
-  `m systemimage` 产物里能找到该文件）、文档（`b8000-work/*.md` /
+  `m systemimage` 产物里能找到该文件）、文档（`b8000-work/docs/*.md` /
   `device/lenovo/b8000/*.md` 记录现状、md5、回滚点）。只改设备不改源码，
   下次全量编译/刷机就会丢；2026-12-06 相机整条链（provider/proxy/host/
   硬编码器）就是差点只存在于设备上。
@@ -61,7 +61,7 @@
   或导出 `bundles/` 里的 git bundle。
 - 仓库里不放二进制/隐私内容：截图（`*.png`/`*.jpg` 等）、分区 dump、
   备份镜像一律留本地（见「截图」与 `.gitignore`）。
-- 文档里提到的文件名只能来自厂家官方或仓库内的文件（见 `PATHS.md`）。
+- 文档里提到的文件名只能来自厂家官方或仓库内的文件（见 `docs/PATHS.md`）。
 
 ## 刷机铁律
 
@@ -76,14 +76,14 @@
    `b8000_rootcmd` 每次开机都会执行它一次，别把 `dd` + `reboot` 留在里面。
 5. 分区位置：system 是 `/dev/block/mmcblk0p5`；boot/recovery 是 `mmcblk0` 的
    裸偏移（`0x2180000`/`0x2780000`，512 字节扇区），完整表见 README。
-   传输与分块校验的细节见 `FLASH-RULES.md`。
+   传输与分块校验的细节见 `docs/FLASH-RULES.md`。
 
 ## Moonlight
 
 - **需要启动 Moonlight / 进入串流时，停下来等用户操作，不要自己点。**
   可以准备好命令、抓日志、截图，但串流的启动和点击由用户完成。
 
-## 当前硬解基线（2026-12-07 实机核对，见 `b8000-work/archive/video/VIDEO.md` 第二部分 §13）
+## 当前硬解基线（2026-12-07 实机核对，见 `b8000-work/docs/archive/video/VIDEO.md` 第二部分 §13）
 
 ```
 13a6ec10560db1c69aed7652b9b3cbbe  /system/lib/libstagefright.so
@@ -102,7 +102,7 @@ f6deda9739c78d315ed6644e7d43be87  /system/vendor/lib/hw/camera.default.so
 ```
 
 2026-12-06 更新：`libui` / `libandroid_runtime` 是 Camera2 legacy
-（CameraX 扫码）修复后的实机值，原因和回滚点见 `CAMERA-PORT.md` §0.2。
+（CameraX 扫码）修复后的实机值，原因和回滚点见 `docs/CAMERA-PORT.md` §0.2。
 
 **2026-12-07 全量镜像**（含无蜂窝 + 硬解 shim 修复，TWRP `dd` 到 p5，
 整盘回读校验一致）：`6bccfc1a5bb6fea14d211eef9ed96f8c  system.img`。
@@ -163,7 +163,7 @@ referenced by libbwc.so`），组件枚举 0 个（`OMX_ErrorUndefined`），硬
 
 无蜂窝：`BoardConfig.mk` 过滤掉 `TeleService`/`MmsService`/`Telecom`/
 `TelephonyProvider` + `device.mk` 设 `ro.radio.noril=1`，overlay 关闭
-voice/SMS 能力（见 `DEVICE-NOTES.md` §8）。
+voice/SMS 能力（见 `docs/DEVICE-NOTES.md` §8）。
 **2026-12-07 更正**：在 `aosp_b8000.mk` / `device.mk` 里写
 `PRODUCT_PACKAGES := $(filter-out ...)` **完全不生效**——8.1 的
 `$(call inherit-product, ...)` 只给变量打 `@inherit:` 标签，真正展开在
@@ -234,17 +234,17 @@ include 之前；2014 年 kernel-source 镜像里的 Venc 是另一版、ABI 对
 录像方向：4.4 HAL 的 video 帧相对 preview 上下翻转 180°，`VideoCamera` 的
 `setOrientationHint` 对后置相机无条件 +180（MP4 的 tkhd 矩阵变成 180°），
 和拍照 EXIF 固定为 3 是同一套思路，不要转像素。
-详见 `CAMERA-PORT.md` §0.1，部署清单/md5 见 `CAMERA-PORT.md` §0。
+详见 `docs/CAMERA-PORT.md` §0.1，部署清单/md5 见 `docs/CAMERA-PORT.md` §0。
 第三方 Camera2 legacy（CameraX，扫码）也已打通：`libui` 加 YV12
 `lockYCbCr` 回退、`libandroid_runtime` 把 Camera2 legacy 输出 sticky
-transform 置 0，详见 `CAMERA-PORT.md` §0.2。
+transform 置 0，详见 `docs/CAMERA-PORT.md` §0.2。
 录像 ION 泄漏（2026-12-06 已修）：`camera44_host` 原来不回收
 `get_memory(fd>=0)` mmap 的录像 buffer（每次会话 4–8 块 1.38 MB），
 录多了会耗尽 ION/GPU 内存、launcher/相机进程反复被杀。现在
 `host_data_ts` 标记视频 buffer，`stop_recording`/`close` 时统一
-`munmap`；小 metadata/JPEG 仍保守不 free。详见 `CAMERA-PORT.md` §0.3。
+`munmap`；小 metadata/JPEG 仍保守不 free。详见 `docs/CAMERA-PORT.md` §0.3。
 
-历史注意：`CAMERA-PORT.md` §7.6、§8.7–§8.9 和
+历史注意：`docs/CAMERA-PORT.md` §7.6、§8.7–§8.9 和
 `b8000-work/poc/camera44/ROLLBACK.md` 写的是 2026-11-25「已完全回滚」的
 状态，**已被后续重新部署和 AF 修复（§9–§15）取代，不要据此认为设备现在
 没有相机**。两个老坑仍要避免：provider 路径下的连续 preview 曾破坏 MTK
@@ -258,7 +258,7 @@ HAL 堆（libcamalgo 的 drvb 校验路径）；私有 `liblog.so` 覆盖曾导�
 `0x18`，probe 内部 `>>1` 成 7 位 `0x0c`，不要直接写 `0x0c`。
 工作 boot：`$BLOBS` 里的 boot 备份（6 MiB，md5 `19efd867…`）
 （md5 `19efd86791a822116d9883bd28fe945e`），内核 commit `24707ea2ec8`。
-详见 `CAMERA-PORT.md` §13-15。
+详见 `docs/CAMERA-PORT.md` §13-15。
 
 GPS（2026-12-02 已集成，framework 验证通过）：4.4 的 `gps.default.so`
 （改名 `/vendor/lib/libmtk_gps44.so`）+ `mnld` + `libmnlp_mt6628` 已部署；
@@ -289,7 +289,7 @@ AGPS 已于 2026-12-03 **暂停**：MTK 4.4 的 AGPS 依赖闭源 `mtk_agpsd` �
 传输：Android 运行时优先用网络 adb（设备 Wi-Fi IP + `adb tcpip 5555` /
 `adb connect`），USB 传输大文件可能被截断，网络 adb 更稳；TWRP 没有
 网络 adb，只能用 USB。不管走哪条通道，落盘后都要校验 md5
-（见 `b8000-work/FLASH-RULES.md` §2）。网络 adb 的 IP 会随 DHCP 变，
+（见 `b8000-work/docs/FLASH-RULES.md` §2）。网络 adb 的 IP 会随 DHCP 变，
 先 `ip addr show wlan0` 确认。
 
 USB OTG：HID（键盘/鼠标）和 FAT32 GPT U 盘可用（2026-12-06）。内核

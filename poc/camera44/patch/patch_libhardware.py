@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """把 4.4 libhardware.so 的 HAL 搜索路径等长改到私有目录 /data/cam44。
 
-背景（见 b8000-work/CAMERA-PORT.md §8）：4.4 的 libcam.client.so 里
+背景（见 b8000-work/docs/CAMERA-PORT.md §8）：4.4 的 libcam.client.so 里
 GraphicBufferExtra 通过 hw_get_module("gralloc") 拿 gralloc device，
 再用 device->vtable 的扩展函数取 ion fd / MVA 供 ISP 写 preview 帧。
 4.4 libhardware 只搜 /vendor/lib/hw、/system/lib/hw、/system/lib，

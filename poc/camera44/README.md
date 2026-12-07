@@ -1,6 +1,6 @@
 # 4.4.2 camera HAL bridge PoC（2026-11-25）
 
-> 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [../../PATHS.md](../../PATHS.md)。
+> 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [../../PATHS.md](../../docs/PATHS.md)。
 > 后续进展：桥已经实现并部署，相机 App 的预览 / 2560×1920 拍照 / 触控
 > 对焦 / 720p（1280×720）H.264+AAC 硬编码录像可用；Camera2 legacy/CameraX
 > 的预览 + 扫码也已通。当前状态见 `../../CAMERA-PORT.md` §0/§0.1/§0.2/§0.3；

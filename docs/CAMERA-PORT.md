@@ -10,7 +10,7 @@
 > 已通（见 §0.2）。录像的实现细节见 §0.1（720p 走 MTK 硬编码器，实测
 > 约 22 fps）；录像 ION 泄漏已修，见 §0.3。
 >
-> 文中 §7.6、§8.7–§8.9 和 `poc/camera44/ROLLBACK.md` 是 2026-11-25 的
+> 文中 §7.6、§8.7–§8.9 和 `b8000-work/poc/camera44/ROLLBACK.md` 是 2026-11-25 的
 > 回滚历史，已被 §9–§15 取代，**不要当成现状**。
 >
 > 背景：内核和 sensor 驱动是齐的，但原厂 4.4.2 camera HAL 是 HAL3 blob，
@@ -557,7 +557,7 @@ ISP），要写 V4L2 桥等于重写内核 camera 驱动，工作量更大。
 ## 6. 桥 PoC（2026-11-25，已通过）
 
 按路线 A 先做了独立进程 PoC，完整步骤/源码见
-`poc/camera44/README.md`。结果：
+`b8000-work/poc/camera44/README.md`。结果：
 
 ```
 dlopen ok
@@ -787,7 +787,7 @@ release 后继续使用。已把它改成"只记录、不释放"（泄漏可接�
    gralloc fd 传给 host，host 构造 MTK private_handle 给 HAL），
    而不是让 HAL 写我们自建的 buffer。
 4. 每步都要：核对 md5、盯 `logcat | grep -c crash_dump32`、
-   盯 `free -m`，出问题立刻按 `poc/camera44/ROLLBACK.md` 回滚。
+   盯 `free -m`，出问题立刻按 `b8000-work/poc/camera44/ROLLBACK.md` 回滚。
 
 ### 7.8 早期"init 服务不生效"的原因（已解决）
 
@@ -1073,7 +1073,7 @@ app 路径会额外走 auto_focus / 反复 set_parameters / 真实 preview 窗�
 - **不是 NVRAM**（4.4 无 NVRAM 也能对焦）；**不是 property 未设**（已设 1
   并确认扫描）；**不是缺 lens 校准**（已补 infPos/macroPos）。
 
-### 9.5 本轮 host 改动（`poc/camera44/bridge/camera44_host.c`，均未提交）
+### 9.5 本轮 host 改动（`b8000-work/poc/camera44/bridge/camera44_host.c`，均未提交）
 1. 启动时 `__system_property_set("debug.af_mgr.enable","1")`；
 2. `do_open` 后预置 bridge preview window（修 start 早于 set_window）；
 3. `start_preview`/`stop_preview`/`set_preview_window` 幂等；
@@ -1090,7 +1090,7 @@ VCM 供电或 I2C 访问时序的因素（预览 buffer/ION/m4u 分配方式）�
 §9 的结论“全链路都返回成功”是**错的一半**：返回成功不代表 VCM 被驱动。
 本轮用两个新工具把事实钉死，并找到一个一直没人看的地方。
 
-### 10.1 工具（都在 `poc/camera44/`，不刷机、不改 /system）
+### 10.1 工具（都在 `b8000-work/poc/camera44/`，不刷机、不改 /system）
 
 | 工具 | 作用 |
 |---|---|
@@ -1103,7 +1103,7 @@ VCM 供电或 I2C 访问时序的因素（预览 buffer/ION/m4u 分配方式）�
 
 ```sh
 make -C $KERNEL/kernel \
-     M=$PWD/poc/camera44/lens_mod \
+     M=$AOSP/b8000-work/poc/camera44/lens_mod \
      O=$KERNEL/out/target/product/blade10/obj/KERNEL_OBJ \
      ARCH=arm CROSS_COMPILE=$KERNEL/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.7/bin/arm-linux-androideabi- \
      TARGET_PRODUCT=blade10 PROJECT=blade10 modules
