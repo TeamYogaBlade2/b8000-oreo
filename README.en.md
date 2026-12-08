@@ -26,6 +26,19 @@ re-wired against the 4.4 ABI.
 The detailed porting notes are in Chinese; this file is the English overview.
 Each subsystem below links to the corresponding Chinese document.
 
+## AI involvement
+
+A significant part of this project was produced with an **AI coding agent
+(OpenCode)**: AOSP/kernel/device-tree changes, documentation,
+reverse-engineering notes, build/flash scripts and bundle management. Direction,
+trade-offs and final review were human; every image and feature was flashed and
+verified on the device (build numbers, md5s, logs and repro commands are
+recorded in the docs).
+
+AI-generated content can be wrong: the source in the repositories, the md5s in
+`blob.md` and the on-device results are authoritative. Issues/PRs pointing out
+mismatches are welcome.
+
 ## Hardware support
 
 | Subsystem | Status | Notes |
