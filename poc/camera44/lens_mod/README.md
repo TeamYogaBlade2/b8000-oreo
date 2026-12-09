@@ -89,5 +89,5 @@ iovyroot 拿到的 shell `uid=0`、`CapEff=ffffffffffffffff`，但 `init_module`
 
 所以在 4.4 上只能用 `/dev/FM50AF`（内核驱动）或相机 App 观察，不能直接测 DAC。
 
-> 警告：iovyroot 连续跑会让 adb 掉线，实测两次直接把机器搞重启。
+> 警告：iovyroot 连续跑会让 adb 掉线，实测两次直接导致设备重启。
 > 用它时把要做的所有事写进一个脚本、一次跑完。

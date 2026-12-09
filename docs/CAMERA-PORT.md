@@ -1,7 +1,7 @@
 # B8000 后置摄像头移植（HAL1 桥）—— 维护手册与历史记录
 
 > 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [PATHS.md](PATHS.md)。
-> 最后更新：2026-12-06
+> 最后更新：2026-12-09
 >
 > **当前状态：相机已可用（预览 / 拍照 / 对焦 / 录像 / 第三方扫码）。**
 > 8.1 provider 2.4 + HAL1 桥 + 按需 fork 的 4.4 HAL 宿主；预览、
@@ -626,7 +626,7 @@ JPEG 是合法的 2560x1920（当时镜头朝下，所以图像全黑；换成�
 取出 `picture-size` 没生效（只 set 了两个 key，HAL 会重算参数），
 即默认按 sensor 全尺寸拍照。
 
-### 7.2 关键坑
+### 7.2 关键问题
 
 1. **HAL1 关闭只能调 `hw_device_t::close()`**。`ops->release()` 再调
    `close()` 会 double free，host 直接崩（4.4 MTK HAL 里两者都释放
@@ -646,7 +646,7 @@ JPEG 是合法的 2560x1920（当时镜头朝下，所以图像全黑；换成�
    + `HMI->methods->open("gpu0")` + `alloc()` 分配真实 buffer。
 5. **`GraphicBufferMapper::lock` 是 C++ 成员函数**：mangled 名字
    `_ZN7android19GraphicBufferMapper4lockEPK13native_handleiRKNS_4RectEPPv`
-   第一个参数是 `this`。少写一个参数会写坏调用者的栈（我们踩过）。
+   第一个参数是 `this`。少写一个参数会写坏调用者的栈（实际遇到过）。
    非本进程 handle 一律转发给真正的 4.4 `libui.so`（`dlopen` +
    `dlsym`），否则会破坏 HAL 自己 buffer 的 lock。
 6. **host 里不要用 `__sync_*` 内建**（要 libatomic），用
@@ -731,10 +731,10 @@ kswapd0      >> failed to lock i_mmap_mutex in try_to_unmap_file <<
    ⚠️ 注意 `unsetenv` 只影响之后 exec 的子进程；`/proc/<pid>/environ`
    仍显示初始环境，排查时不要被它误导。
 
-**止血手段（临时）**：`su 0 sh -c "stop tombstoned; killall -9 crash_dump32"`
+**临时缓解措施**：`su 0 sh -c "stop tombstoned; killall -9 crash_dump32"`
 ——风暴会立刻自持，必须先停掉 tombstoned 再杀进程，否则边杀边生。
 
-### 7.5 第二个坑：长时间 preview 会让 MTK HAL 堆损坏
+### 7.5 第二个问题：长时间 preview 会让 MTK HAL 堆损坏
 
 去掉风暴后，用 OpenCamera（Camera1 API）实测：
 
@@ -1073,7 +1073,7 @@ app 路径会额外走 auto_focus / 反复 set_parameters / 真实 preview 窗�
 - **不是 NVRAM**（4.4 无 NVRAM 也能对焦）；**不是 property 未设**（已设 1
   并确认扫描）；**不是缺 lens 校准**（已补 infPos/macroPos）。
 
-### 9.5 本轮 host 改动（`b8000-work/poc/camera44/bridge/camera44_host.c`，均未提交）
+### 9.5 host 改动（`b8000-work/poc/camera44/bridge/camera44_host.c`）
 1. 启动时 `__system_property_set("debug.af_mgr.enable","1")`；
 2. `do_open` 后预置 bridge preview window（修 start 早于 set_window）；
 3. `start_preview`/`stop_preview`/`set_preview_window` 幂等；
@@ -1081,14 +1081,14 @@ app 路径会额外走 auto_focus / 反复 set_parameters / 真实 preview 窗�
 5. 用 `FM50AF_getDefaultData` 取默认行程并 `SETINFPOS/SETMACROPOS`；
 6. 诊断：读 `AfMgr+0x20/+0x24`（sensorDev/sensorId）。
 
-下一步若继续 8.1 桥方向，重点查 8.1 cameraserver/桥与 HAL 交互中影响
-VCM 供电或 I2C 访问时序的因素（预览 buffer/ION/m4u 分配方式），或确认
-社区 7.1.2 移植在同一 4.4 HAL 下 AF 是否可用。
+当时计划继续 8.1 桥方向，重点查 8.1 cameraserver/桥与 HAL 交互中影响
+VCM 供电或 I2C 访问时序的因素（预览 buffer/ION/m4u 分配方式）；最终
+改为内核侧修复，见 §13–§15。
 
-## 10. 对焦定位（2026-12-01，本轮新证据）
+## 10. 对焦定位（2026-12-01）
 
 §9 的结论“全链路都返回成功”是**错的一半**：返回成功不代表 VCM 被驱动。
-本轮用两个新工具把事实钉死，并找到一个一直没人看的地方。
+用两个新工具确认了事实，并定位到一个此前未检查的位置。
 
 ### 10.1 工具（都在 `b8000-work/poc/camera44/`，不刷机、不改 /system）
 
@@ -1193,7 +1193,7 @@ bl   i2c_master_send
 ### 10.7 下一步（按性价比）
 
 1. **把原厂 4.4 的写格式 + open 初始化搬到 8.1 内核**（`FM50AF.c`），
-   重新编译 boot 上机；这是唯一还没试过的“真差异”，不改就永远有个坑。
+   重新编译 boot 上机；这是唯一还没试过的“真差异”，不改就永远有个问题。
    模块已经把格式验证手段准备好了（`w4`）。
 2. 若格式修好仍不动：**开机进原厂 4.4，用本模块（vermagic 都是 3.4.67，
    可能能直接 insmod）测 `w4`/`w2` 哪个能让镜片动，同时 dump PMIC/GPIO**，
@@ -1298,7 +1298,7 @@ bl   i2c_master_send
   仍返回 `EPERM`（SELinux 是 Permissive，`u:r:shell:s0`），**`b8000_lens.ko` 加载不进去**。
 - 4.4 也没有 `/dev/i2c-*`，`/sys/bus/i2c/devices/1-0018/` 只有 name/modalias/uevent，
   没有可以注入的入口。
-- 副作用警告：iovyroot 连续跑会让 adb 掉线，**本轮两次直接把机器搞重启了**，
+- 副作用警告：iovyroot 连续跑会让 adb 掉线，实测**两次导致设备重启**，
   以后用它要一次性把要做的事写进脚本，别反复起进程。
 
 #### 10.8.6 结论 / 待验证的修复
@@ -1348,7 +1348,7 @@ bl   i2c_master_send
 | AF 行为 | 固定 `moveMCU=120`、`[H]`≈0~49 | 全行程扫描 `418→438→…→788`，再回扫 `620→470→320→220→120` 落点 |
 | 手动直写 DAC（模块） | 0..1023 无变化 | 0 = 无限远、1023 = 最近，可听到马达声、画面跟着变 |
 
-**教训（写在这里避免下次再踩）**：
+**教训（写在这里避免再次出现）**：
 
 1. §10.9 之前那版“负结果”是**过早结论**：当时镜头恰好停在 AF 评价函数≈0 的位置
    （画面极度离焦 → FV 无信号 → AF 不扫描），再加上取景窗口经桥只有 640×480
@@ -1384,7 +1384,7 @@ bl   i2c_master_send
 | 评价窗口 | 点击位置 | 使用 HAL 下发的 AF 窗口，但与点击的映射未验证 |
 | 落点 | FV 峰值 | 停在“FV 稳定”的位置（实测出现停在 DAC=120、FV 只有峰值的 1/5 的情况） |
 
-### 11.3 已确认的事实（本轮实测，供后续对照）
+### 11.3 已确认的事实（2026-12-01 实测，供后续对照）
 
 1. **镜头/驱动链路本身是通的**：
    - 内核写格式改成原厂 `{0xC4|((d>>8)&3), d&0xFF}` 后，模块直写 DAC 能让镜片动

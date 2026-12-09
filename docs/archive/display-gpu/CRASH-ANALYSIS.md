@@ -482,7 +482,7 @@ PVR EGL + MTK gralloc + libui(gralloc0 v2) + libEGL(glsymfix) + shim HWC：
    **所有 app 进程继承 null**，全部退回 Gralloc2/HIDL → MTK lock() 拒绝。
    改为只缓存成功结果后，`gralloc0 lock failed` 从大量降到 3 次。
 
-### 关键诊断手段（本轮新增，可复用）
+### 关键诊断手段（本次新增，可复用）
 
 - HWC shim 通过 property 上报每帧状态：
   `b8000.hwc.stat = "n=5 c=4 t=1 f=60 p=75 th=h1"`（层数/客户端层/target/帧数/present 次数/target handle）
@@ -544,9 +544,9 @@ acquireBuffer -> 0 frame=1
 ```
 
 **结论：PVR 的 EGL 窗口表面能把像素正确写进 MTK gralloc buffer。**
-窗口路径的底层原语是通的，这是本轮最重要的结论。
+窗口路径的底层原语是通的，这是本次最重要的结论。
 
-### 本轮修掉的 bug
+### 本次修掉的 bug
 
 1. **GL 入口自递归**：`glEGLImageTargetTexture2DOES` 被解析回本进程
    libGLESv2.so → tail-call 自己 → 100% CPU 自旋。

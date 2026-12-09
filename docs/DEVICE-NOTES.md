@@ -1,12 +1,12 @@
-# 设备操作规则（血的教训，2026-11-06）
+# 设备操作规则（2026-11-06）
 
 ## 1. 每一步都要抓屏幕，不要靠属性推断
 
 ```sh
-adb exec-out screencap -p > logs/screen-$(date +%H%M%S).png
+adb shell screencap -p /sdcard/screen.png && adb pull /sdcard/screen.png logs/
 ```
 `getprop init.svc.surfaceflinger=running`、`sys.boot_completed=1`、`mCurrentFocus=Launcher`
-**都不能证明屏幕正常**——今天就出现过三者全绿、`screencap` 却是整屏纯黑/开机动画的情况。
+**都不能证明屏幕正常**——实测出现过三者全绿、`screencap` 却是整屏纯黑/开机动画的情况。
 
 ## 2. 重启 SF 会让开机动画复活（本机核实）
 
@@ -32,7 +32,7 @@ adb shell '/system/vendor/bin/b8000-gpu-init; echo rc=$?'   # 期望 SrvInit() -
 tail -c 200 /cache/svc-b8000_gpu_init.log
 ```
 `SrvInit() -> 4` / `PVRSRVInitSrvConnect: PVRSRVConnect failed` 时**不要**切 EGL，
-否则 SF 起不来，直接卡开机动画（今天就踩了）。
+否则 SF 起不来，直接卡开机动画。
 
 ## 4. 覆盖 `/system/bin|lib` 之后必须 chcon
 
@@ -42,7 +42,7 @@ adb shell 'ls -Z /system/lib/libgui.so'   # 期望 u:object_r:system_file:s0
 `/system/bin/surfaceflinger` 必须是 `u:object_r:surfaceflinger_exec:s0`。
 `b8000-work/scripts/gpu-off.sh` 里的 `cp surfaceflinger.real surfaceflinger` 会丢 label，必须补 chcon。
 
-## 5. `pkill -f` 会杀掉自己（今天又踩了一次）
+## 5. `pkill -f` 会杀掉自己
 
 ```sh
 adb shell 'pkill -f "/system/bin/surfaceflinger"; ... 后续命令 ...'
@@ -89,7 +89,7 @@ on post-fs-data
     start b8000-devnodes
 ```
 
-本轮因此多花了一次重启：节点缺失时 MTK OMX 的
+节点缺失时 MTK OMX 的
 `SetParameter(PortDefinition)` 会返回 `BadParameter(-22)`，看起来像
 “configure 失败”，实际是 `/dev/devmap`/`/dev/Vcodec` 不存在。
 

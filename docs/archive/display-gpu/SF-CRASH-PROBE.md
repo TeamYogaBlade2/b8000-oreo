@@ -77,7 +77,7 @@ $GCC --sysroot=$SYS -std=gnu99 -march=armv7-a -mfloat-abi=softfp \
 
 ## 3. 安装（为什么不能只用 LD_PRELOAD）
 
-**关键坑**：init 启动 SF 时 `AT_SECURE=1`（SF 的进程有 CapPrm=CAP_SYS_NICE，
+**关键问题**：init 启动 SF 时 `AT_SECURE=1`（SF 的进程有 CapPrm=CAP_SYS_NICE，
 内核置了 secureexec），bionic linker 在这种情况下**直接忽略 `LD_PRELOAD`**：
 
 ```

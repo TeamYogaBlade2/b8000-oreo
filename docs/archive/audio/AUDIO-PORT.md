@@ -92,7 +92,7 @@ obj-$(CONFIG_MTK_SOUND) += b8000_alsa.o
   （`coherent_dma_mask = DMA_BIT_MASK(32)`）。
   AFE 直接按物理地址读 DRAM，不 snoop CPU cache；用
   `SNDRV_DMA_TYPE_CONTINUOUS`（`__get_free_pages`，可缓存）会听到
-  严重爆音/破音 —— 这是移植过程中踩到的第一个坑。
+  严重爆音/破音 —— 这是移植过程中遇到的第一个问题。
 - **会睡眠的操作放在 `hw_params()`/`hw_free()`**：
   `pwrap_write`、40 ms 功放预热、1 ms 模拟上电间隔都在这里；
   这两个回调 ALSA 在进程上下文调用。
@@ -227,7 +227,7 @@ dd if=/data/local/tmp/system.img of=/dev/block/mmcblk0p5 bs=1048576 count=1024
 sync
 ```
 
-⚠ **绝不能在 Android 运行时写 `/dev/block/mmcblk0p5`**（2026-11-15 踩过，
+⚠ **绝不能在 Android 运行时写 `/dev/block/mmcblk0p5`**（2026-11-15 发生过，
 2026-11-16 定为硬规则）：
 在线覆盖整个 system 分区会破坏正在使用的 `/system`，`/system/bin/sh`、
 libc++ 立刻加载失败，adbd/rootcmd 全部挂掉，只能进 TWRP 重刷。
@@ -306,7 +306,7 @@ E/MediaPlayerNative: Unable to create media player
 ```
 
 选铃声时 `RingtonePickerActivity` 反复重试，最后 ANR（"Media Storage
-isn't responding"）。另外还有两个坑：
+isn't responding"）。另外还有两个问题：
 
 1. **seccomp**：这两个服务的 `.rc` 会调用 `SetUpMinijail()`，但 3.4
    vendor 内核没有 `SECCOMP_MODE_FILTER`，`prctl(PR_SET_SECCOMP)` 返回

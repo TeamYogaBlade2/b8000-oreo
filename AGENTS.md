@@ -52,7 +52,7 @@
   `m systemimage` 产物里能找到该文件）、文档（`b8000-work/docs/*.md` /
   `device/lenovo/b8000/*.md` 记录现状、md5、回滚点）。只改设备不改源码，
   下次全量编译/刷机就会丢；2026-12-06 相机整条链（provider/proxy/host/
-  硬编码器）就是差点只存在于设备上。
+  硬编码器）曾一度只存在于设备上。
 
 ## Git 规则
 
@@ -238,7 +238,7 @@ transform 置 0，详见 `docs/CAMERA-PORT.md` §0.2。
 历史注意：`docs/CAMERA-PORT.md` §7.6、§8.7–§8.9 和
 `b8000-work/poc/camera44/ROLLBACK.md` 写的是 2026-11-25「已完全回滚」的
 状态，**已被后续重新部署和 AF 修复（§9–§15）取代，不要据此认为设备现在
-没有相机**。两个老坑仍要避免：provider 路径下的连续 preview 曾破坏 MTK
+没有相机**。两个已知问题仍要避免：provider 路径下的连续 preview 曾破坏 MTK
 HAL 堆（libcamalgo 的 drvb 校验路径）；私有 `liblog.so` 覆盖曾导致
 `crash_dump32` 无限递归、整机卡死（回滚清单 §4/§5）。
 
@@ -247,8 +247,8 @@ HAL 堆（libcamalgo 的 drvb 校验路径）；私有 `liblog.so` 覆盖曾导�
 `FM50AF_Open` 的开机 **4 条**命令 `94 46 / 9c 6e / a4 84 / 8c 63`（漏 `a4 84`
 时 i2c 全 ACK、寄存器回显，但镜片不动）。`kd_lens_dev` 的 i2c 地址必须写 8 位
 `0x18`，probe 内部 `>>1` 成 7 位 `0x0c`，不要直接写 `0x0c`。
-工作 boot：`$BLOBS` 里的 boot 备份（6 MiB，md5 `19efd867…`）
-（md5 `19efd86791a822116d9883bd28fe945e`），内核 commit `24707ea2ec8`。
+工作 boot：`$BLOBS` 里的 boot 备份（6 MiB，md5
+`19efd86791a822116d9883bd28fe945e`），内核 commit `24707ea2ec8`。
 详见 `docs/CAMERA-PORT.md` §13-15。
 
 GPS（2026-12-02 已集成，framework 验证通过）：4.4 的 `gps.default.so`
@@ -260,7 +260,7 @@ init/start 必须非阻塞**：wrapper 立即返回，后台 worker 等
 (base+0xc130) → MTK start` 的顺序执行。实测真实重启能进桌面，
 `com.b8000.gpstest` 请求定位后 `mStarted=true`、libmnlp 起来、
 App 持续收到 NMEA（室内无 fix 正常）。
-关键坑：EPO 槽必须在 MTK init 之后填；别用 `open("/dev/stpgps")` 探测
+关键注意点：EPO 槽必须在 MTK init 之后填；别用 `open("/dev/stpgps")` 探测
 combo（会干扰引擎，出现“引擎起但无 NMEA”）；8.1 init 会解析 init 目录
 下**所有普通文件**（改后缀 `.disabled` 无效，必须移出目录）；service
 必须给 `seclabel`；`/dev/gps` 权限走 `vendor/ueventd.rc`；8.1 init

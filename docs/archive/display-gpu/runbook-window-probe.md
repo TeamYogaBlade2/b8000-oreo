@@ -52,7 +52,7 @@ adb shell 'LABEL=$(ls -Z /system/lib/libgui.so.bak | awk "{print \$1}"); \
            chcon $LABEL /system/lib/libgui.so; ls -Z /system/lib/libgui.so*'
 ```
 
-> 这条规则是血换来的：`GPU-REVERSING.md` §I 里 SF 卡 logo 就是覆盖二进制后丢了 label。
+> 这条规则来自一次故障：`GPU-REVERSING.md` §I 里 SF 卡 logo 就是覆盖二进制后丢了 label。
 
 ## 4. 抓日志
 

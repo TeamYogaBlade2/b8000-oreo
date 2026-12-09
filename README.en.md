@@ -337,6 +337,7 @@ restorecon -n -v -R /system/bin /system/lib
 | `../device/lenovo/b8000/VIBRATOR.md` | Vibrator chain |
 | `../device/lenovo/b8000/STORAGE.md` | microSD / USB OTG |
 | `../device/lenovo/b8000/GPS.md` | GPS integration and AGPS conclusion |
+| `../device/lenovo/b8000/PERMISSIONS.md` | Gallery runtime permissions (`default-permissions.xml`) and the camera focus-sound crash (fixed) |
 | `docs/DEVICE-NOTES.md` | No-cellular configuration and other device-level notes |
 | `docs/B6000_B8000_Blade_MB_H302_20130815-3.pdf`, `docs/B6000_B8000_Blade_MB_h302-Si-20130816.pdf` | B6000/B8000 mainboard (H302) schematics / component placement |
 

@@ -5,7 +5,7 @@
 MT8125 (as MT6589) · Linux 3.4.67 · 1 GB RAM · 1280x800 · eMMC
 
 > 状态：**已实施并日常在用**（2026-12-03）。本文保留最初的方案、逐项
-> 验证记录和踩坑历史；**各子系统的当前状态以 `../README.md` 和
+> 验证记录和排查历史；**各子系统的当前状态以 `../README.md` 和
 > `device/lenovo/b8000/*.md` 为准**。文中 §11 是时间顺序的移植日志，里面的
 > 「待验证/不可用/未完成」很多已经解决，不要据此判断现状。
 > 本文所有数字都注明出处；标 `[实测]` 的条目是在本机用命令量出来的，
@@ -137,7 +137,7 @@ repo sync -c --no-tags --optimized-fetch --prune -j4 --depth=1
 `device/lenovo/b8000/*.mk` 里继承 `$(SRC_TARGET_DIR)/product/go_defaults_common.mk`
 并加 `ro.config.low_ram=true`，而不是指望 `lunch aosp_arm-user` 直接是 Go。
 
-### 1.4 Ubuntu 24.04 特有的两个坑（P0 已踩到并修好）
+### 1.4 Ubuntu 24.04 特有的两个问题（P0 已遇到并修复）
 
 AOSP 8.1 是 2017 年的树，预编译工具假定的是老发行版：
 
@@ -697,7 +697,7 @@ boot.img 随后用 `make-mtk-image.sh` 打。
 
 ## 8. 陷阱清单（从旧仓库 AGENTS.md 继承 + 本次新增）
 
-> **先读 §11**：那里是按时间顺序记录的真实踩坑过程（含 8.1 bring-up 的
+> **先读 §11**：那里是按时间顺序记录的真实排查过程（含 8.1 bring-up 的
 > `set_mmap_rnd_bits`、`androidboot.hardware`、`mount_all`、`init_user0` 等），
 > 比下面这份清单更具体。
 
@@ -795,7 +795,7 @@ boot.img 随后用 `make-mtk-image.sh` 打。
 ## 11. 8.1 bring-up 实战记录（2026-11-02 / 03）
 
 > 这一章是拿到设备后真刀真枪跑出来的，**优先读它**。前面几章是纸面分析，
-> 这一章记录的是"实际踩到的坑"和"怎么把黑盒变成可观测"。
+> 这一章记录的是"实际遇到的问题"和"怎么把黑盒变成可观测"。
 
 ### 11.1 一句话结论
 
@@ -817,7 +817,7 @@ expdb 都没有事后日志**（11.3-5），所以只能自己造观测手段—
 | `import_parser.cpp` | `import requested: <路径>` / `import ok|FAILED` |
 | `init_parser.cpp` 错误分支 | `PARSE LINE FAIL <file>:<line> <err>` |
 
-`b8000_dbg()` 本身的三个要点（都是踩过坑才改对的）：
+`b8000_dbg()` 本身的三个要点（都是实际遇到问题后才改对的）：
 
 1. **不能依赖 `/dev/block/*`**：init 启动时块设备还没被 mmc 探测出来
    （日志实测 `/dev=n /dev/block=n mmcblk0p6=n`），而 init 紧接着就用 tmpfs
@@ -840,7 +840,7 @@ exec /system/bin/sh -c "logcat -d -b all > /cache/logcat.txt 2>&1; dmesg > ..."
 > 注意：这套环境里 `exec /system/bin/sh -c "..."` **不产出文件**，而 `write` /
 > `copy` 正常 —— 所以能用内置命令就别用 shell（原因还没查清）。
 
-### 11.3 逐个踩到的坑（按发现顺序）
+### 11.3 逐个遇到的问题（按发现顺序）
 
 1. **MTK ramdisk 头名字**：`boot` 分区必须是 `ROOTFS`，`recovery` 才是
    `RECOVERY`。名字错了 → lk 按 recovery 处理 → **logo 停约 20 秒后重启循环、
@@ -963,7 +963,7 @@ adb shell "ls -l /cache"            # probe-*/diag-*/logcat*/dmesg*
 
 ### 11.7 下一步建议（按优先级）
 
-1. **搞清 vold 为什么没起来**：先确认 `/system` 是否真的挂上（`copy build.prop`
+1. **弄清 vold 为什么没起来**：先确认 `/system` 是否真的挂上（`copy build.prop`
    那组诊断）。如果 `/system` 没挂上，那就是 `mount` builtin 失败，
    改用 `exec /system/bin/toybox mount` 或把挂载挪到 `on early-init`。
 2. 若 `/system` 正常，则 vold 是崩了：需要拿到它的 logcat。`exec sh` 不产出
@@ -975,7 +975,7 @@ adb shell "ls -l /cache"            # probe-*/diag-*/logcat*/dmesg*
 
 ### 11.8 第二轮记录（2026-11-03 晚，p16–p24）
 
-在 §11.1–11.7 基础上又推进了一大步，同时踩到几个**关于 8.1 自身实现**的坑。
+在 §11.1–11.7 基础上又推进了一大步，同时遇到几个**关于 8.1 自身实现**的问题。
 
 #### 进展
 
@@ -989,13 +989,13 @@ adb shell "ls -l /cache"            # probe-*/diag-*/logcat*/dmesg*
 | USB | gadget 能枚举（`18d1:4ee7`），但只有 adb 功能，ACM 没绑上 |
 | 显示 | 黑屏（SurfaceFlinger 未起） |
 
-#### 新踩到的坑
+#### 新遇到的问题
 
 1. **`mount` builtin 的语法是 `mount <type> <source> <target> [flags]`**
    （`builtins.cpp:do_mount`：`system=args[1]; source=args[2]; target=args[3]`）。
    而 **`rw` 不是合法 flag**（flag 表里只有 `ro` 等），它会被当成挂载 option 字符串
    传给内核 → `mount()` 失败。想挂 rw 就**不要写 flag**（默认就是 rw）。
-   踩这个坑的表现：`/system` 挂不上，`copy`/`exec` 全部静默失败。
+   遇到这个问题时的表现：`/system` 挂不上，`copy`/`exec` 全部静默失败。
 2. **init 的 `exec` 不能跑 `/system/bin` 之外的可执行文件**（至少这台机器上）：
    * `/system/bin/toybox ...` ✅ 一直正常；
    * `/sbin/xxx`（ramdisk）、`/data/local/tmp/xxx`、`/cache/xxx` ❌ 静默失败；
@@ -1186,7 +1186,7 @@ exec u:r:shell:s0 -- /sbin/b8000_probe /cache/probe-lbl
 
 1. ~~hwbinder~~ → **backport 4.4 binder 驱动**（关键路径，决定 HAL/显示能不能起）；
 2. 拿 `late` 快照确认 zygote → system_server 走到哪一步、卡在哪个 HAL；
-3. 低电量问题：本轮多次"枚举 USB 后重启"可能有一半是**电池亏电**导致，
+3. 低电量问题：本次多次"枚举 USB 后重启"可能有一半是**电池亏电**导致，
    排查前先确认电量（`/sys/class/power_supply/battery/capacity`）。
 
 ### 11.11 adb 的方案定了：走 functionfs，不改内核
@@ -1269,7 +1269,7 @@ service acm_shell /system/bin/sh
     disabled
 ```
 没有 `seclabel` → `Start()` 里 `ComputeContextFromExecutable("/system/bin/sh")`
-返回空 → 服务被静默禁用。**和 §11.9 的 exec 坑是同一个根因**。
+返回空 → 服务被静默禁用。**和 §11.9 的 exec 问题是同一个根因**。
 （init.rc 自带的 `console` 服务有 `seclabel u:r:shell:s0`，所以它能起。）
 
 修法：`acm_shell` 加 `seclabel u:r:shell:s0`。
@@ -1670,7 +1670,7 @@ cat /proc/kmsg | grep "binder:"          # 三个设备注册日志
 | `hwcomposer-2-1` | ❌ 仍失败 |
 | `surfaceflinger` | ❌ `couldn't find an OpenGL ES implementation` |
 
-#### 新增的坑（按顺序）
+#### 新增的问题（按顺序）
 
 1. **`acm_shell` 的 console 路径**：init 的 `ParseConsole` 会自动加 `/dev/` 前缀，
    写 `console /dev/ttyGS0` 会变成 `/dev//dev/ttyGS0` → `CONSOLE OPEN FAILED`。
@@ -1738,7 +1738,7 @@ E ...composer@2.1::Composer: getService: defaultServiceManager()->getTransport
 
 ### 11.17 「无限重启 / system 反复损坏」的两个真凶（2026-11-04 晚，p55–p58）
 
-这一段是本项目最难查的一个坑，现象是：刷完能启动，但每次重启后
+这一段是本项目最难查的一个问题，现象是：刷完能启动，但每次重启后
 `/system` 都挂不上（`mount: Invalid argument`），`e2fsck` 报
 「Superblock invalid / group descriptor checksum invalid / inode 7 illegal blocks」，
 而且设备进入无限重启。
@@ -1978,7 +1978,7 @@ setprop sys.powerctl reboot,recovery      # 实测有效
 # CONFIG_USB_MTK_HDRC_HCD is not set
 ```
 
-（同样的坑在 §11.1 记过：`DEVTMPFS` / `CMDLINE` 在三处 kconfig 都要写；
+（同样的问题在 §11.1 记过：`DEVTMPFS` / `CMDLINE` 在三处 kconfig 都要写；
 这里则是**同一文件内重复行**。）
 
 #### 修法
@@ -2173,7 +2173,7 @@ mmap `/dev/graphics/fb0`（`hardware/libhardware/modules/gralloc/framebuffer.cpp
 `ro.hardware=mt6589` 会让 `hardware.c` 先找 `gralloc.mt6589.so`/`hwcomposer.mt6589.so`，
 所以必须**物理删除**这两个文件，才会 fallback 到 `*.default.so` / 无 HWC。
 
-#### F. 具体提醒（交叉验证出的坑）
+#### F. 具体提醒（交叉验证出的问题）
 
 1. 目录混搭（MTK+SwiftShader）是当前最大隐患，必须清成一套。
 2. `PORTING-PLAN.md` 早前写的「8.1 改用 ro.hardware.egl 选择驱动」**不完整/有误**：
@@ -2923,7 +2923,7 @@ m->info.yoffset = offset / m->finfo.line_length;
 重编 `gralloc.default` → 串口 push → `stop/start surfaceflinger`（不必重启）。
 实测 `cat /sys/class/graphics/fb0/pan` = **0,0**，与 SF 绘制一致。
 
-#### C. 其他本轮确认
+#### C. 其他本次确认
 
 * 背光：`lights.default.so` + `light@2.0-service` 链路工作，
   `settings put system screen_brightness 200` → sysfs 200。
@@ -3212,7 +3212,7 @@ framework 的 `UsbDeviceManager` 并未参与，去勾选反而可能和脚本�
 
 ---
 
-> **本轮 GPU 适配文档**：
+> **本次 GPU 适配文档**：
 > - 过程总结/经验教训/方向：已并入本文与 `../display-gpu/GPU-REVERSING.md`、`archive/display-gpu/`
 > - **纯本机验证的二进制逆向手册** → [`../display-gpu/GPU-REVERSING.md`](../display-gpu/GPU-REVERSING.md)
 >   （段布局/符号/反汇编偏移/字符串表/设备实测，网络与推测一律剔除或标注）
@@ -3718,7 +3718,7 @@ LD_PRELOAD 拦截 `eglGetError`/`eglMakeCurrent`/`IMGeglGetError`/`eglSwapBuffer
 `eglCreateWindowSurface` 单进程也不重入。
 → **递归源尚未精确定位，且不在上述常见 EGL 入口。**
 
-### 11.44.4 诊断残留清理（重要，踩坑）
+### 11.44.4 诊断残留清理（重要，排查）
 
 删掉 `libb8000_crash.so` 后**忘了删 `surfaceflinger.rc` 里的
 `setenv LD_PRELOAD ...`**，导致 `crash_dump32` 每 5 秒
@@ -4103,7 +4103,7 @@ eglCreateWindowSurface 成功（nwtrace 全通）
        阶段仍失败（窗口 drawable 参数）—— 与 §11.45 的 WSEGL 语义错位一致。
 ```
 
-诚实边界：本轮把「ANativeWindow 交互」「DDK/blob 版本」「前置条件」全部查清了，
+诚实边界：本次把「ANativeWindow 交互」「DDK/blob 版本」「前置条件」全部查清了，
 但**缺陷 A 的递归函数名**仍未 100% 定位（缺一个能在栈健康时抓完整链的手段），
 **缺陷 B** 是 1.12 KitKat/Lollipop WSEGL 与 8.1 的 IMGegl↔WSEGL 参数契约问题。
 
@@ -4251,7 +4251,7 @@ CPU/软件写到 gralloc buffer 再提交（或 GPU 直接写 gralloc buffer、C
 ### 11.51.2 驱动能力实测（设备上 `b8000-egltest2`，全部通过）
 
 前置：必须装 **MTK `gralloc.mt6589.so`**（否则 `eglInitialize` 崩在
-`libIMGegl+0xdbb3` 的 `[obj+0x108]` 空函数指针 = §11.39 老坑）+ 跑
+`libIMGegl+0xdbb3` 的 `[obj+0x108]` 空函数指针 = §11.39 老问题）+ 跑
 `b8000-gpu-init`（SrvInit）。补上后离屏全通：
 
 ```
@@ -4394,7 +4394,7 @@ PVR `eglCreateImageKHR(EGL_NATIVE_BUFFER_ANDROID, ...)` 能否接受
    (2) PVR 接受 gralloc handle/usage
    (3) GPU→gralloc UMA coherent
 
-### 11.53.2 编译踩坑（已解决）
+### 11.53.2 编译排查（已解决）
 * `.c` → `.cpp`（用了 `sp<>`/`using namespace android`）
 * 8.1 `GraphicBufferMapper::lock` 是 4 参数 `(handle, usage, Rect, void**)`，
   不是 4.4 的 7 参数；需 `#include <ui/Rect.h>`
@@ -4624,7 +4624,7 @@ p68 = `5117952 B / 9996 sectors`，md5 `425ae94f8a7fc286beb359340743d758`。
 
 ## 11.58 全局 5 秒延迟：HWC1 + DispSync 根因修复（2026-11-07，本机验证）
 
-> 详细过程/数据/踩坑见 `../display-gpu/GPU-REVERSING.md` §N。
+> 详细过程/数据/排查见 `../display-gpu/GPU-REVERSING.md` §N。
 
 **结论：不是 GPU、不是触摸、不是单个 App。** 四个独立问题叠加：
 

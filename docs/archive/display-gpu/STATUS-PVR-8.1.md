@@ -90,7 +90,7 @@
 
 ---
 
-## 四、排查中踩过的坑（不要再犯）
+## 四、排查中遇到过的问题（不要再犯）
 
 1. **`egltest3` 的 `dlopen("/data/local/tmp/pvr/libIMGegl.so")`** 加载了第二个未初始化的实例
    → 所有 EGLImage 调用静默失败。探针必须用无路径 `dlopen` 命中已加载实例。
@@ -183,7 +183,7 @@ UTF-16 字符串 `"android.ui.Surf..."` —— 这就是铁证。
 测试结束时摄像头确认：应用抽屉正常显示（计算器/日历/时钟/联系人/邮件/文件/图库/音乐/
 搜索/设置等图标齐全），顶部 PointerLocation 坐标条也在正常绘制。
 
-> 注：本轮之前有一次 3 分钟的测试因为主机侧 USB 连接中断而作废
+> 注：本次之前有一次 3 分钟的测试因为主机侧 USB 连接中断而作废
 > （`adb devices` 为空），与系统稳定性无关。
 
 ---
@@ -323,7 +323,7 @@ Surface: shown=true rect=(0.0,752.0) 1280.0 x 48.0
 appBounds 高度 728 = 800 - 48，应用内容会自动避开导航栏
 ```
 
-踩坑记录：一开始把 `setprop qemu.hw.mainkeys 0` 写在
+排查记录：一开始把 `setprop qemu.hw.mainkeys 0` 写在
 `/system/etc/init/b8000-gfx.rc` 的 `on init` 里，**完全不生效** ——
 `/system/etc/init/*.rc` 是在 `on init` 触发之后才解析的。要早期生效只能改
 build.prop（或 boot 镜像里的 `/init.<hardware>.rc`，那是 ramdisk，只读）。
@@ -645,7 +645,7 @@ if (IS_ERR(psImportData->apsIonHandle[i]) ||
 ```
 
 效果：非法 fd 只会让这次 EGLImage 映射失败（SF 打错误日志），
-不再 panic/重启。注意这个 bug 在 11-13 就出现过，早于今天的
+不再 panic/重启。注意这个 bug 在 11-13 就出现过，早于本次的
 bitmap/横屏/LMK 改动，不是新回归。
 
 #### 修复与上机验证（2026-11-14 23:30）

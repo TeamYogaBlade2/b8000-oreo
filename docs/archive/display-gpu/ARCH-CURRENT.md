@@ -56,7 +56,7 @@ fb0：1280x800 / 32bpp RGBA / line_length 5120 / 双缓冲（yres_virtual=1600�
 
 ## 补充：视频解码路径（2026-11-21）
 
-上面是 GPU/显示栈的旧快照；视频解码本轮已经打通，单独补一段：
+上面是 GPU/显示栈的旧快照；视频解码本次已经打通，单独补一段：
 
 ```
 Gallery / MediaCodec / NuPlayer

@@ -3,10 +3,10 @@
 > 本文中的 `$AOSP`/`$KERNEL`/`$WORK` 等变量含义见 [PATHS.md](PATHS.md)。
 
 设备：Lenovo YOGA Tablet 10 **B8000-F**（`blade10_prc_wifi`，MT8389/MT6589）
-最后更新：**2026-11-17**
+最后更新：**2026-12-09**
 
-本文是原厂固件与 eMMC dump 的**唯一索引**。以后凡是“原厂 blob / 原厂行为 /
-原厂音量”之类的对照，先在这里确认版本，不要把 4.2.2 和 4.4.2 混用。
+本文是原厂固件与 eMMC dump 的**唯一索引**。凡涉及“原厂 blob / 原厂行为 /
+原厂音量”的对照，先在此确认版本，不要把 4.2.2 和 4.4.2 混用。
 
 ---
 
@@ -109,7 +109,7 @@ dd if=/dev/block/mmcblk0 bs=512 skip=68608 count=12288 | md5sum  # 5bccd01f...
 dd if=/dev/block/mmcblk0p5 bs=1M | md5sum                       # 3db6aaf...
 ```
 
-> **踩过的坑**：早期从 dump 的 `0x4bf00000` 取 "system" 是**错误的偏移**——
+> **早期错误（已修正）**：从 dump 的 `0x4bf00000` 取 "system" 是**错误的偏移**——
 > 那不是 system 分区（system 在 `0x4700000`）。写进 p5 后 4.4 启动不了；
 > boot 也用了错误偏移。按上表用 eMMC 物理偏移 + 校验 md5，4.4 即可正常
 > 启动，**自动对焦正常**（见 `CAMERA-PORT.md` §9）。

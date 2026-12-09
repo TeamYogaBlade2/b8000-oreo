@@ -78,7 +78,7 @@
 
    分块建议不超过 64 MB；块小重试代价低，每块校验通过再追加。
 
-已知的坑（通用）：
+已知问题（通用）：
 
 - **`adb shell` 不能用来传二进制**：多数 adbd 强制分配 pty，`\n`→`\r\n`、
   NUL 被改写，`adb shell 'dd of=...' < file` 会「瞬间写完」但内容是错的。
@@ -156,7 +156,7 @@ dd if=/dev/block/mmcblk0p5 of=/external_sd/system.img                           
 | 分区 | 本地文件 | 文件大小 | md5（补零/截断到分区大小） | 与设备是否一致 |
 |---|---|---|---|---|
 | system | `out/target/product/b8000/system.img` | 1 GiB | `fea408185e54bc92289539cc22493ba2` | ✅ 一致（设备 `mmcblk0p5` 回读同 md5） |
-| boot | `b8000-work/backups/boot-6M-20261206-gpt-usb.img` | 4,728,832 | `b2119c8b0d4ea76f05ca408acd08508d` | ✅ 一致（`mmcblk0` @ `0x2180000` 回读 6 MiB） |
+| boot | `b8000-work/backups/` 里的 boot 备份（GPT/U 盘版） | 4,728,832 | `b2119c8b0d4ea76f05ca408acd08508d` | ✅ 一致（`mmcblk0` @ `0x2180000` 回读 6 MiB） |
 | recovery | `$SRC/lenovo_b8000-twrp/out/twrp-stockkernel-b8000f.img`（自编译内核 + 最新 TWRP ramdisk） | 5,795,840 | `5c70d2c06f35bc73c020a6dd2b94dceb` | ✅ 一致（2026-12-08 写入并回读校验） |
 
 说明：
@@ -168,7 +168,7 @@ dd if=/dev/block/mmcblk0p5 of=/external_sd/system.img                           
 - system 是**逐文件一致**：设备 `/system` 与构建目录的 1796 个普通文件
   md5 全部相同。
 
-### 7.1 重建内核与 TWRP（两个会导致卡 logo 重启的坑）
+### 7.1 重建内核与 TWRP（两个会导致卡 logo 重启的问题）
 
 内核（3.4.67，`$KERNEL`）用 MTK 自带的 `makeMtk` 编：
 
