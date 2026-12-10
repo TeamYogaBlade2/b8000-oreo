@@ -52,7 +52,7 @@ AI 生成的内容可能有错：代码和文档以仓库里的源码、`blob.md
 | FM | — | 放弃（内核有驱动但没有 8.1 FM HAL/App） |
 | exFAT | ❌ | 内核无驱动，U 盘请用 FAT32 |
 
-各子系统的**实现细节、坑与回滚点**都在文档里，见文末「文档索引」。
+各子系统的**实现细节、注意事项与回滚点**都在文档里，见文末「文档索引」。
 
 ## 仓库结构
 
@@ -165,7 +165,7 @@ TWRP 不在 AOSP 里编，用独立的 `$SRC/lenovo_b8000-twrp`：
    （`makeMtk ... r k` 产物）和 ramdisk 打成
    `out/twrp-stockkernel-b8000f.img`。
 
-完整命令和两个卡 logo 的坑见 `docs/FLASH-RULES.md` §7.1。
+完整命令和两个会导致卡 logo 的问题见 `docs/FLASH-RULES.md` §7.1。
 
 ## 刷机
 
@@ -214,7 +214,7 @@ adb shell md5sum /sdcard/system.img        # 必须与主机 md5 相同
 fusermount -u "$WORK/mtp"
 ```
 
-其它方式（USB `adb push`、Wi-Fi adb、分块 `cat` 追加）与踩坑见
+其它方式（USB `adb push`、Wi-Fi adb、分块 `cat` 追加）与注意事项见
 `docs/FLASH-RULES.md` §3。外置 SD 也可，TWRP 里路径是 `/external_sd`。
 
 ### 2. 在 TWRP 里刷 system
@@ -289,7 +289,7 @@ restorecon -n -v -R /system/bin /system/lib
 | 项目 | 用途 |
 |---|---|
 | [AOSP `android-8.1.0_r81`](https://android.googlesource.com/platform/manifest) + Android Go（`go_defaults_common.mk`） | 移植目标基线 |
-| Lenovo B6000/B8000 开源内核（3.4.67） | 内核基线（camera/lens/alsps/combo/sound/usb 改动都在此树上） |
+| `android_kernel_lenovo_b8000-new`（3.4.67，公开仓库） | 内核基线（camera/lens/alsps/combo/sound/usb 改动都在此树上） |
 | TWRP 4.4 树（`$TWRP44`） | recovery；B8000 的配置/打包脚本在 `$SRC/lenovo_b8000-twrp` |
 | ASUS ME173X（MT6589）LineageOS 14.1 设备树 | PowerVR/EGL/窗口路径的公开参考，笔记见 `docs/archive/display-gpu/REFERENCE-ME173X.md` |
 | 原厂 4.2.2 工厂包 / 4.4.2 全盘 dump | MTK 4.4 blob 与固件来源，索引见 `docs/FIRMWARE.md`；用到哪些、来自哪里见 `../device/lenovo/b8000/blob.md` |
@@ -311,6 +311,7 @@ restorecon -n -v -R /system/bin /system/lib
 | `../device/lenovo/b8000/VIBRATOR.md` | 振动链路 |
 | `../device/lenovo/b8000/STORAGE.md` | microSD / USB OTG |
 | `../device/lenovo/b8000/GPS.md` | GPS 集成与 AGPS 结论 |
+| `../device/lenovo/b8000/PERMISSIONS.md` | 相册运行时权限（`default-permissions.xml`）与相机对焦音闪退（已修） |
 | `docs/DEVICE-NOTES.md` | 无蜂窝配置、其它设备级注意事项 |
 | `docs/B6000_B8000_Blade_MB_H302_20130815-3.pdf`、`docs/B6000_B8000_Blade_MB_h302-Si-20130816.pdf` | B6000/B8000 主板（H302）原理图/位号图 |
 
@@ -324,7 +325,7 @@ restorecon -n -v -R /system/bin /system/lib
 | `docs/archive/bluetooth/` | 蓝牙 8.1 栈 + 4.4 逆向 |
 | `docs/archive/power/` | 电源键卡死、关机充电、内核修复 |
 | `docs/archive/misc/PORTING-PLAN.md` | 2026-11 的移植方案与 bring-up 日志（历史；现状看 README） |
-| `docs/archive/misc/LENOVO-SOURCE-NOTES.md` | Lenovo 3.4.5 源码包的工作笔记（内核构建坑、触摸/显示、ramdisk；包已删除） |
+| `docs/archive/misc/LENOVO-SOURCE-NOTES.md` | Lenovo 3.4.5 源码包的工作笔记（内核构建、触摸/显示、ramdisk 的注意事项；包已删除） |
 
 ## 从 bundle 恢复源码
 
@@ -395,6 +396,6 @@ git -C $TWRP_MANIFEST checkout -b twrp-4.4-deprecated
 `logs/`、`rescue/`、`sysroot/` 等大文件/现场数据只留本地（已在 `.gitignore`）。
 `bundles/` 是导出的 git bundle（含二进制），随仓库提交，用于离线恢复源码。
 
-截图（`*.png`/`*.jpg` 等）一律不入库；需要说明画面时用文字和命令。
+截图默认不入库；只有 README 展示用的 `docs/screenshot-*.png` 例外（见 `AGENTS.md`）。
 
 > 提交、备份与远端规则统一见 `AGENTS.md` 的「Git 规则」。

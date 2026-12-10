@@ -320,7 +320,7 @@ md5 `4881de43c6ad3f2f902cd6745aa4ff14`（2026-11-18）。
   `/lib/modules/wlan.ko -> ...`），在 BT patch 之后才 probe SDIO；
   本移植的 wlan 由 combo `DO_MODULE_INIT` 直接带起来，顺序相反。
 
-### 8.2 一个必须先说的坑：旧 `b8000-wmtloader`
+### 8.2 一个必须先说的问题：旧 `b8000-wmtloader`
 
 镜像里原来的 `/system/vendor/bin/b8000-wmtloader` 是旧版，**不认
 `-tty`/`-stp`/`-func-on`**。传这些参数时它会 fallthrough 到默认分支，

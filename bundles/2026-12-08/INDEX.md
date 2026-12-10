@@ -46,8 +46,8 @@ bundle 里只有 `HEAD` 一个引用（因为 repo 检出是 detached HEAD），
 | `system/hwservicemanager` | 1 | `4c01beee7c` | `system-hwservicemanager.bundle` | 648 B |
 | `system/netd` | 1 | `89bfd9f33e` | `system-netd.bundle` | 1291 B |
 | `system/vold` | 1 | `7ce43fc441` | `system-vold.bundle` | 1131 B |
-| `device/lenovo/b8000`（树内独立仓库，非 repo 工程） | 全部历史 47 个提交 | `2ccd7eefd8` | `device-lenovo-b8000.bundle` | 4188194 B |
-| `lenovo_b8000-twrp`（TWRP 移植，独立仓库） | 全部历史 31 个提交 | `9fdcfc1e4b` | `lenovo_b8000-twrp.bundle` | 126188 B |
+| `device/lenovo/b8000`（树内独立仓库，非 repo 工程） | 全部历史 48 个提交 | `1e6156bb4c` | `device-lenovo-b8000.bundle` | 4189970 B |
+| `lenovo_b8000-twrp`（TWRP 移植，独立仓库） | 全部历史 32 个提交 | `335ca66988` | `lenovo_b8000-twrp.bundle` | 128446 B |
 | `twrp-4.4-manifest`（TWRP 4.4 的 manifest，含 3 个本地修正） | 全部历史 296 个提交 | `634b28553f` | `twrp-4.4-manifest.bundle` | 1814427 B |
 
 `device/lenovo/b8000`、`lenovo_b8000-twrp` 和 `twrp-4.4-manifest` 的 bundle

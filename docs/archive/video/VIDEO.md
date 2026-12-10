@@ -321,7 +321,7 @@ MTK 加在 4.4 `AwesomePlayer` 上的访问器；8.1 没有。
 - `libMtkOmxCore.so` 里的 cfg 路径用等长字符串补丁改成
   `/data/local/tmp/omx.cfg`（原串 28 字节，新串 23 字节 + 5 个 NUL）；
 - `libMtkOmxVdec.so` 已 `patchelf --add-needed libb8000_omxshim.so`；
-- `b8000-omxtest`（本轮新增，`device/lenovo/b8000/media/omxtest.cpp`）
+- `b8000-omxtest`（本次新增，`device/lenovo/b8000/media/omxtest.cpp`）
   直接 `dlopen` plugin、枚举组件、`makeComponentInstance`。
 
 运行（需要先补节点）：
@@ -357,7 +357,7 @@ makeComponentInstance(OMX.MTK.VIDEO.DECODER.AVC) -> 0x00000000 comp=0x...
 
 ---
 
-## 7. 本轮 staging 产物 md5
+## 7. 本次 staging 产物 md5
 
 ```
 af27eaad7de16179efad3c3cad246fcf  b8000-omxtest
@@ -747,7 +747,7 @@ B8000_CODEC=OMX.MTK.VIDEO.DECODER.AVC ./codec -v -S <file>
 
 `M4U` / `eVideoAllocMVA` 错误均为 0。
 
-### 11.5 本轮改动清单（未 commit）
+### 11.5 本次改动清单（当时未提交）
 
 - `frameworks/native/libs/ui/GraphicBufferMapper.cpp`
   - `importBuffer()` 用 `native_handle_clone()` dup fd；
@@ -852,7 +852,7 @@ de-tile 实现（`ACodec.cpp`）：先 `memcpy` 整块源到 cached scratch，
   MTK 解码，单帧 9~16 ms；画面中的方块是低码率源本身的压缩伪影，
   几何/颜色正确。
 
-### 12.6 本轮最终改动
+### 12.6 本次最终改动
 
 - `frameworks/av/media/libstagefright/ACodec.cpp`
   - MTK 输出 buffer 数取 `max(组件 nBufferCountActual, min+extra)`；

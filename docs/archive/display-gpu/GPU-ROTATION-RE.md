@@ -4,7 +4,7 @@
 > 目标：只读逆向本地 blob，解释「display 转到 800x1280 后
 > SystemUI/Launcher 的 RenderThread 反复 SIGABRT」。
 > 本文所有地址都是 **Ghidra 地址 = 文件偏移 + 0x10000**（文档里另注明者除外）。
-> 本轮**没有接触设备**。
+> 本次**没有接触设备**。
 
 ---
 
@@ -54,7 +54,7 @@
      不需要残留记录。
    两者都能解释 RenderThread SIGABRT，但看到的日志不同，必须抓
    **第一条 abort 的 message** 才能定案。
-7. 本轮已给 `b8000_wsegl_hook.cpp` 加了只读探针（不改变行为）：
+7. 本次已给 `b8000_wsegl_hook.cpp` 加了只读探针（不改变行为）：
    Create 前后打印「是否已有记录 / flag / conn / rot」，
    Delete 前打印 flag / ANB / 链表节点数。
 
@@ -80,7 +80,7 @@ WSEGL 只有 52 个函数，跳表版本 4，表项含义见
 
 ---
 
-## 2. WSEGL 的每窗口记录（本轮新逆出的字段）
+## 2. WSEGL 的每窗口记录（本次新逆出的字段）
 
 `CreateWindowDrawable`、`GetDrawableParameters`、`Swap/Delete` 共用一条
 挂在 `lib base + 0x4034` 的单链表，节点 0x58 字节：
@@ -265,7 +265,7 @@ hwui 同样 `LOG_ALWAYS_FATAL("Encountered EGL error %d ...")`。
 （`SUCCESS-WINDOW-PATH.md` §9/§10）已经证明，只要这个 handle 的内存被
 回收/复用，就会打出 `gralloc_module_map: Cannot map buffer ID=<垃圾>`，
 Get 返回 6。旋转会触发 BufferQueue 重新协商尺寸/transform，
-是这条路径最容易踩到的时点。`immortal handle` 只保住 handle 的内存，
+是这条路径最容易触发问题的时点。`immortal handle` 只保住 handle 的内存，
 **不 dup fd**，所以 ion fd 先失效时仍然 map 失败。
 
 ### 4.3 为什么「同窗口旧记录」会出现在 Create 时

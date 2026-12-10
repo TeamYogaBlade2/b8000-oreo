@@ -119,7 +119,7 @@ IMGegl 打印 `Native window is invalid`。
 在那个 `PVRSRVDebugPrintf` 调用里多传一个 `iVar1`（返回码寄存器）。
 改动点：文件偏移 0x1137a 附近的格式串 + 0x11312 附近的调用点（Ghidra 0x12112c / 0x121380 区域）。
 
-代价：需要在 8.1 里替换 `/vendor/lib/egl/`（正是文档警告会搞挂 SF 的操作），
+代价：需要在 8.1 里替换 `/vendor/lib/egl/`（正是文档警告会导致 SF 挂掉的操作），
 所以更好的做法是**先 `stop surfaceflinger`**，替换、跑一个最小窗口测试程序、再恢复。
 
 ### T2：确认失败分支不是被 `%s` 误导

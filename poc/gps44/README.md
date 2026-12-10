@@ -110,7 +110,7 @@ $GPACCURACY,3162.1*3F
 `dumpsys location` 的 `gps Internal State: mStarted=true`，
 `libmnlp` 起来，App 持续收到 NMEA（室内无 fix 正常）。
 
-三个容易踩的点：
+三个容易出错的点：
 
 1. EPO 槽（blob `base+0xc130`）必须在 MTK `init()` **之后**填；
    提前填 start 的引擎握手会失败（有引擎进程但无 NMEA）。

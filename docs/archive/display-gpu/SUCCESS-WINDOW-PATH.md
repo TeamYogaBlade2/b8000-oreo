@@ -292,7 +292,7 @@ initCompleteSignal.countDown();   // 只有走完全程才会执行
 - `adb push` 传大文件可能被截断（曾观察到稍大一点就 `failed to read copy response`）。
   稳妥做法：切片（如 `split -b 200000`）→ 逐片 push → 设备上 `cat c* > file`，
   最后校验 md5（见 `b8000-work/docs/FLASH-RULES.md` §3）。一次 push 失败还会把
-  `/system/framework/services.jar` 弄成 0 字节，靠分片才恢复。
+  `/system/framework/services.jar` 写成 0 字节，靠分片才恢复。
 - `m services` 的 dexpreopt 在部分宿主内核上会因 mmap 地址失败
   （`Failed to mmap at expected address ...`，`setarch -R` 也无效）。
   根因和修法见 `AGENTS.md` 的「主机侧 dexpreopt」条目（`mem_map.cc` 强制
@@ -376,7 +376,7 @@ b8wrap get magic0 ra0=... libpvrANDROID_WSEGL.so+0xd93
 
 ## 十、应用窗口崩溃：最后一个未解点（2026-11-09 凌晨）
 
-### 先更正一个我自己搞错的结论
+### 先更正一个判断错误的结论
 
 我一度以为 8.1 的 `ANativeWindowBuffer::handle` 从 0x3c 挪到了 0x44，
 **这是错的**。实测（`offsetof` 编译期常量 vs 运行时差值）：
@@ -900,7 +900,7 @@ dump 它的 `[1]`（ANB）、`[6]/[7]`（缓存宽高）、`[0xf]`（格式）�
 
 ---
 
-## 十九、一次被我自己搞错的验证：fb0 写入是截断的（2026-11-09）
+## 十九、一次判断错误的验证：fb0 写入是截断的（2026-11-09）
 
 为了判断「面板到底有没有在扫 fb0」，我做了这个实验：
 停掉 surfaceflinger，往 `/dev/graphics/fb0` 写全白，再拍照。

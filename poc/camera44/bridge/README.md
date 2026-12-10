@@ -89,7 +89,7 @@ Camera App 的预览、2560×1920 拍照、触控对焦、720p（1280×720）H.2
 硬编码器（`libMtkOmxVenc.so`，实测约 22 fps，CPU 占用极低）；软编码器
 `OMX.google.h264.encoder` 仍在列表里可回退。
 
-**录像要点**（细节和踩坑记录见 `../../../CAMERA-PORT.md` §0.1）：
+**录像要点**（细节和排查记录见 `../../../CAMERA-PORT.md` §0.1）：
 
 - proxy 的 `start/stop/recording_enabled/release_recording_frame` 已改成
   RPC 到 host；`recording_enabled` 用 proxy 自己的 `g_recording` 回答

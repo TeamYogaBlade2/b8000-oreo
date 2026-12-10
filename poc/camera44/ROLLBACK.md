@@ -1,12 +1,12 @@
 # 相机桥：改动清单、回滚与故障处置（2026-11-25）
 
 > 当时状态（2026-11-25 收尾）：**设备已完全回滚到相机移植之前**，
-> 源码树也是干净的。本文记录这次动过什么、怎么回滚、以及踩到的两个坑。
+> 源码树也是干净的。本文记录这次动过什么、怎么回滚、以及遇到的两个问题。
 >
 > **注意：这是历史文档。** 设备后来重新部署了相机桥，2026-12-06 的实机
 > 状态是「预览/拍照/对焦/录像 + CameraX 扫码可用」（见
 > `../CAMERA-PORT.md` §0/§0.1/§0.2/§0.3）。
-> 本文现在只作为回滚清单和两个坑（HAL 堆损坏、`liblog.so` 覆盖）的
+> 本文现在只作为回滚清单和两个问题（HAL 堆损坏、`liblog.so` 覆盖）的
 > 处置手册保留。
 
 ## 0. 回滚后的状态（历史，2026-11-25）
@@ -30,7 +30,7 @@
 | `device/lenovo/b8000/device.mk` | 曾加 camera provider 的 rc/包 | `git -C device/lenovo/b8000 checkout -- device.mk` |
 | `device/lenovo/b8000/rootdir/manifest.xml` | 曾加 `ICameraProvider/legacy/0` | 同上 `checkout -- rootdir/manifest.xml` |
 | `system/core/init/init.cpp` | 曾把 `b8000_dbg()` 临时改成写 `/dev/kmsg` | 已手工还原为空函数 `(void)msg;`（该文件不在 git 里） |
-| `b8000-work/docs/CAMERA-PORT.md` | 新增 §6/§7（设计与两个坑） | `git -C b8000-work checkout -- CAMERA-PORT.md` |
+| `b8000-work/docs/CAMERA-PORT.md` | 新增 §6/§7（设计与两个问题） | `git -C b8000-work checkout -- CAMERA-PORT.md` |
 | `b8000-work/poc/camera44/bridge/` | 桥的全部源码（未跟踪，不参与构建） | 删目录即可 |
 
 `device/lenovo/b8000` 里曾经新增的 `camera44/`、`rootdir/camera-provider-2-4.rc`
@@ -109,7 +109,7 @@ umount /system
 路径：`/data/data/net.sourceforge.opencamera/shared_prefs/
 net.sourceforge.opencamera_preferences.xml`，属主 `u0_a58:u0_a58`。
 
-## 4. 坑一：crash_dump32 无限递归 ⇒ 整机卡死
+## 4. 问题一：crash_dump32 无限递归 ⇒ 整机卡死
 
 症状：`adb shell` 不响应，`last_kmsg` 里 kswapd / crash_dump32 在
 `i_mmap_mutex` 互等；`pgrep -c crash_dump32` 能到几百。
@@ -132,7 +132,7 @@ su 0 sh -c "stop tombstoned; killall -9 crash_dump32"   # 先停 tombstoned，�
   exec 一个新的 crash_dump32（PPID 链），停 tombstoned 只能阻止"外部"触发。
 - 大量进程会卡在**不可中断睡眠**（`kill -9` 排队但进程不消失），
   进程表被占满 → 整机卡死，只能断电重启。
-- **真正的止血是让 crash_dump32 能链接成功**：删掉/补齐
+- **真正的修复是让 crash_dump32 能链接成功**：删掉/补齐
   `/data/cam44/liblog.so`。实测删掉后，递归链立刻停止（0 个 crash_dump32）。
 
 ### 4.1 开机就出现风暴的原因（已找到并修掉）
@@ -151,7 +151,7 @@ grep -rl "LD_LIBRARY_PATH\|LD_PRELOAD" /system/etc/init/ /system/vendor/etc/init
 根治：**不要覆盖系统 liblog**（4.4 库只需要 4 个日志符号，compat 已 stub）
 + 宿主 `main()` 里 `unsetenv("LD_PRELOAD"/"LD_LIBRARY_PATH")`。
 
-## 4.2 坑二：长时间 preview / close 触发 MTK HAL 堆损坏
+## 4.2 问题二：长时间 preview / close 触发 MTK HAL 堆损坏
 
 现象：provider 路径下 OpenCamera 取景十几秒后 host 崩溃，
 `libcamalgo.so` 的 `drvb_error` 里 PC 落到 `0xddeeaadc`

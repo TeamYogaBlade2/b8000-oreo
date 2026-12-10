@@ -457,7 +457,7 @@ B8000 DEQUEUE-FAIL result=-32 errno=32 (Broken pipe) w=1280 h=800 fmt=1 usage=0x
 逻辑（本机代码）：`GraphicBuffer → eglCreateImageKHR(NATIVE_BUFFER_ANDROID) →
 FBO → glClear(RED) → glFinish → GraphicBufferMapper::lock 读像素`。
 - **尚未在正常 8.1 系统里成功跑完**（此前误在 TWRP 跑，内核/libc 都不对，见 G）。
-- 运行约束（本机踩坑结论）：正常 8.1 系统内，**单进程 `dlopen` PVR 库**，
+- 运行约束（本机排查结论）：正常 8.1 系统内，**单进程 `dlopen` PVR 库**，
   不改 `/vendor/lib/egl/`、不进 TWRP、SF 保持 SwiftShader。
 
 ### F.5 逆出可直接用的「补丁点」
@@ -466,7 +466,7 @@ FBO → glClear(RED) → glFinish → GraphicBufferMapper::lock 读像素`。
 
 ---
 
-## G. 本机踩过、逆向时必须避开的坑（都是设备实测）
+## G. 本机遇到过、逆向时必须避开的问题（都是设备实测）
 
 1. **不要在 TWRP 跑 8.1 的 PVR 用户态**：本机实测 `b8000-gpu-init` 在 TWRP 报
    `CANNOT LINK EXECUTABLE: cannot locate symbol "stderr"`，`egltest3` 卡死拖挂 adbd。
@@ -532,7 +532,7 @@ FBO → glClear(RED) → glFinish → GraphicBufferMapper::lock 读像素`。
 `twrp-restore.sh` 里 `cp /system/bin/surfaceflinger.real /system/bin/surfaceflinger`
 **覆盖了二进制但丢了 SELinux label** → init 因可执行标签/域转换不对，
 静默不 start SF（不崩溃、无日志），系统停在 logo。这是本项目早先
-「`/system/bin/sh` 没有 init→shell 域转换会被静默禁用」同类坑。
+「`/system/bin/sh` 没有 init→shell 域转换会被静默禁用」同类问题。
 重刷 p66 无效（label 在 /system，不在 boot）；重启也无效（label 持久化在 ext4 xattr）。
 
 ### 修复（本机实测有效）
@@ -842,7 +842,7 @@ SwiftShader（不加 shim）与 PVR（加 shim）下跑：
    **`LD_LIBRARY_PATH` 必须追加 `/system/lib`**，否则 `media_jni`/`soundpool` 等
    系统 JNI 库找不到（本机实测 `UnsatisfiedLinkError`）。
 
-### L.3 本机踩坑
+### L.3 本机遇到的问题
 - **`libhwui.so` 替换后 SELinux label 必须是 `system_file`**（`restorecon` 的结果）；
   用 `chcon u:object_r:system_lib_file:s0` 是**错的**（会 relabel 成 unlabeled 路径）。
   本机 `restorecon -v` 显示：`Relabeling from system_lib_file to system_file`。
@@ -897,7 +897,7 @@ PVR 渲染 → pbuffer → `glReadPixels` → `GraphicBufferMapper::lock` → `q
   `LD_PRELOAD="libb8000_crash:grallocshim:eglloader"`、`HWUI_PVR_PBUFFER=1`、
   `LD_LIBRARY_PATH=/data/local/tmp/pvr:/system/vendor/lib:/system/lib:/vendor/lib`。
 
-### M.3 关键坑（本机实测）
+### M.3 关键问题（本机实测）
 1. **`libpvrANDROID_WSEGL` 也必须拿 MTK gralloc**。反证：
    `B8000CRASH sig=11 addr=0x0 pc=0x0 lr=libpvrANDROID_WSEGL.so+0x1a95`，
    紧跟 `vndksupport: Loading gralloc.default.so`。AOSP 的 `gralloc.default`
@@ -1145,7 +1145,7 @@ App 未 AOT、client 路径黑屏）。
 **仍不流畅**：一次通知栏展开仍只有 ~6 帧；PVR pbuffer 每帧 `glReadPixels`
 42–76ms。用户主观：仍卡，但「勉强可用」。
 
-### N.9 踩坑（本机）
+### N.9 遇到的问题（本机）
 
 1. **跨文件系统 `mv` 覆盖运行中的二进制** → `Text file busy`。要先 `cp` 到
    **同一目录**再 `mv`（rename 原子替换）。
@@ -1158,7 +1158,7 @@ App 未 AOT、client 路径黑屏）。
 4. **`pkill -f` 会杀掉 adb shell 自己**（命令行里包含匹配串）。
 5. **`wrap.*` 属性不持久**；写进 `/system/etc/init/b8000-perf.rc` 的 `on boot`。
 6. 换 `/system/lib/*.so` 用 `mv` + `chcon`；`cp` 覆盖会破坏运行中的 mmap。
-7. 电量低（<10%）时连续重启会把设备搞到 adb offline；用墙充。
+7. 电量低（<10%）时连续重启会导致设备 adb offline；用墙充。
 8. 开机 `Process system isn't responding`（TelecomService）是**另一个** port
    问题（~20s 一次性 ANR），点 Wait；不是 HWC。
 
@@ -1206,7 +1206,7 @@ App 未 AOT、client 路径黑屏）。
   `getSystemService(USB_SERVICE)` 返回 null。
 - 修复：`DevelopmentSettings.updateUsbConfigurationValues()` 里加
   `if (manager == null) { mUsbConfiguration.setVisible(false); return; }`。
-- 构建坑：`out/.../obj/APPS/Settings_intermediates/package.apk` 只有
+- 构建问题：`out/.../obj/APPS/Settings_intermediates/package.apk` 只有
   `resources.arsc`、**没有 classes.dex**；主机 `dex2oatd` 又因
   `Failed to mmap at expected address` 失败，最终 APK 没生成。
   在 `packages/apps/Settings/Android.mk` 加 `LOCAL_DEX_PREOPT := false`

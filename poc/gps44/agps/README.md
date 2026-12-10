@@ -197,7 +197,7 @@ libicuuc libstlport libc libstdc++ libm`，其中 4.4 的 `libicuuc` 还依赖
 1. 移植 `MtkAgpsManagerService`（`MtkAgpsIO` + `ApnHandler` + profile
    管理 + telephony 依赖）。最彻底，但依赖一堆 MTK 私有类。
 2. 逆向 `mtk_agpsd` 的 app 登记协议（`[app] add client fd=` 那段），
-   搞清楚首包/字段条件后用 C 复现。比 1 小。
+   弄清首包/字段条件后用 C 复现。比 1 小。
 3. 不建议再走 EPO：文件格式与 2014 引擎不兼容，除非能找到旧版 EPO。
 
 ## 9. 现场清理清单
